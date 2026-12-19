@@ -1,7 +1,14 @@
+using System.Diagnostics.Metrics;
+
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.Metrics.Testing;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Time.Testing;
 
 using PaymentGateway.Api.AcquiringBank;
 using PaymentGateway.Api.Idempotency;
+using PaymentGateway.Api.Observability;
 using PaymentGateway.Api.Payments;
 using PaymentGateway.Api.Payments.Contracts;
 using PaymentGateway.Api.Payments.Domain;
@@ -9,7 +16,7 @@ using PaymentGateway.Api.Payments.Persistence;
 
 namespace PaymentGateway.Api.UnitTests.Payments;
 
-public class PaymentProcessorTests
+public sealed class PaymentProcessorTests : IDisposable
 {
     private static readonly DateTimeOffset Now = new(2026, 12, 19, 10, 30, 0, TimeSpan.Zero);
 
@@ -17,11 +24,17 @@ public class PaymentProcessorTests
     private readonly FakeRepository _repository = new();
     private readonly FakeTimeProvider _time = new(Now);
     private readonly InMemoryIdempotencyStore _idempotency;
+    private readonly FakeLogger<PaymentProcessor> _logger = new();
+    private readonly ServiceProvider _services = new ServiceCollection().AddMetrics().BuildServiceProvider();
+    private readonly IMeterFactory _meters;
 
     public PaymentProcessorTests()
     {
         _idempotency = new InMemoryIdempotencyStore(_time);
+        _meters = _services.GetRequiredService<IMeterFactory>();
     }
+
+    public void Dispose() => _services.Dispose();
 
     [Theory]
     [InlineData(BankOutcome.Authorized, "abc", PaymentStatus.Authorized)]
@@ -150,6 +163,93 @@ public class PaymentProcessorTests
         Assert.IsType<ProcessPaymentResult.Created>(await ProcessAsync(ValidRequest(), "key"));
     }
 
+    [Theory]
+    [InlineData(BankOutcome.Authorized, LogLevel.Information, "authorized")]
+    [InlineData(BankOutcome.Declined, LogLevel.Information, "declined")]
+    [InlineData(BankOutcome.Unavailable, LogLevel.Warning, "failed")]
+    [InlineData(BankOutcome.Rejected, LogLevel.Error, "failed")]
+    [InlineData(BankOutcome.Unknown, LogLevel.Error, "failed")]
+    public async Task EachBankOutcomeIsLoggedOnceAndCounted(BankOutcome outcome, LogLevel level, string status)
+    {
+        using var payments = CollectPayments();
+        using var bankDuration = new MetricCollector<double>(
+            _meters, PaymentsTelemetry.Name, "payment_gateway.bank.request.duration");
+        _bank.Result = new BankAuthorizationResult(outcome);
+        _bank.Delay = () => _time.Advance(TimeSpan.FromMilliseconds(250));
+
+        await ProcessAsync(ValidRequest());
+
+        Assert.Equal(level, Assert.Single(_logger.Collector.GetSnapshot()).Level);
+
+        var counted = Assert.Single(payments.GetMeasurementSnapshot());
+        Assert.Equal(1, counted.Value);
+        Assert.Equal(status, counted.Tags["status"]);
+        Assert.Equal("GBP", counted.Tags["currency"]);
+
+        var timed = Assert.Single(bankDuration.GetMeasurementSnapshot());
+        Assert.Equal(0.25, timed.Value);
+        Assert.Equal(outcome.ToString(), (string?)timed.Tags["outcome"], ignoreCase: true);
+    }
+
+    [Fact]
+    public async Task ProcessedPaymentLogHasTheFieldsNeededToInvestigateIt()
+    {
+        var created = Assert.IsType<ProcessPaymentResult.Created>(await ProcessAsync(ValidRequest()));
+
+        var log = Assert.Single(_logger.Collector.GetSnapshot());
+        Assert.Equal(created.Payment.Id.ToString(), log.GetStructuredStateValue("PaymentId"));
+        Assert.Equal("Authorized", log.GetStructuredStateValue("Status"));
+        Assert.Equal("GBP", log.GetStructuredStateValue("Currency"));
+        Assert.Equal("1050", log.GetStructuredStateValue("Amount"));
+        Assert.Equal("0", log.GetStructuredStateValue("BankDurationMs"));
+    }
+
+    [Theory]
+    [InlineData("USD", "USD")]
+    [InlineData("made-up", "unsupported")]
+    [InlineData(null, "unsupported")]
+    public async Task RejectionIsCountedWithoutTrustingTheCurrency(string? currency, string expectedTag)
+    {
+        using var payments = CollectPayments();
+
+        await ProcessAsync(ValidRequest() with { Currency = currency, Amount = 0 });
+
+        var counted = Assert.Single(payments.GetMeasurementSnapshot());
+        Assert.Equal("rejected", counted.Tags["status"]);
+        Assert.Equal(expectedTag, counted.Tags["currency"]);
+
+        var log = Assert.Single(_logger.Collector.GetSnapshot());
+        Assert.Equal(LogLevel.Information, log.Level);
+        Assert.Contains("amount_invalid", log.Message);
+        Assert.DoesNotContain("made-up", log.Message);
+    }
+
+    [Fact]
+    public async Task EachIdempotencyResultIsLoggedAndCounted()
+    {
+        using var results = new MetricCollector<long>(
+            _meters, PaymentsTelemetry.Name, "payment_gateway.idempotency.outcomes");
+        using var payments = CollectPayments();
+        await _idempotency.TryBeginAsync("busy", RequestFingerprint.Compute(ValidRequest()));
+
+        await ProcessAsync(ValidRequest());
+        await ProcessAsync(ValidRequest(), "key");
+        await ProcessAsync(ValidRequest(), "key");
+        await ProcessAsync(ValidRequest() with { Amount = 1 }, "key");
+        await ProcessAsync(ValidRequest(), "busy");
+
+        Assert.Equal(
+            ["new", "replayed", "mismatch", "conflict"],
+            results.GetMeasurementSnapshot().Select(measurement => measurement.Tags["result"]));
+        Assert.Equal(
+            [LogLevel.Information, LogLevel.Information, LogLevel.Information, LogLevel.Warning, LogLevel.Warning],
+            _logger.Collector.GetSnapshot().Select(log => log.Level));
+        Assert.Equal(2, payments.GetMeasurementSnapshot().Count);
+    }
+
+    private MetricCollector<long> CollectPayments() =>
+        new(_meters, PaymentsTelemetry.Name, "payment_gateway.payments.processed");
+
     private static ProcessPaymentRequest ValidRequest() => new()
     {
         CardNumber = TestPayments.Pan,
@@ -161,8 +261,14 @@ public class PaymentProcessorTests
     };
 
     private Task<ProcessPaymentResult> ProcessAsync(ProcessPaymentRequest request, string? idempotencyKey = null) =>
-        new PaymentProcessor(new ProcessPaymentValidator(_time), _bank, _repository, _idempotency, _time)
-            .ProcessAsync(request, idempotencyKey);
+        new PaymentProcessor(
+            new ProcessPaymentValidator(_time),
+            _bank,
+            _repository,
+            _idempotency,
+            new PaymentsTelemetry(_meters),
+            _time,
+            _logger).ProcessAsync(request, idempotencyKey);
 
     private sealed class FakeBank : IAcquiringBank
     {
@@ -170,11 +276,14 @@ public class PaymentProcessorTests
 
         public Exception? Failure { get; set; }
 
+        public Action Delay { get; set; } = () => { };
+
         public List<PaymentDetails> Received { get; } = [];
 
         public Task<BankAuthorizationResult> AuthorizeAsync(PaymentDetails payment)
         {
             Received.Add(payment);
+            Delay();
             return Failure is null ? Task.FromResult(Result) : Task.FromException<BankAuthorizationResult>(Failure);
         }
     }
