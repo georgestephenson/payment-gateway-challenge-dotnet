@@ -1,0 +1,20 @@
+# PaymentLatencyHigh
+
+**Severity:** warning. **Fires when** the p99 of `POST /api/payments` is over 1 second for 10 minutes, meaning 1 request in 100 is slower than that.
+
+## What it means
+Payments are slow. Most of the time is spent waiting for the bank, so it is usually the cause. This often comes before [AcquiringBankUnavailable](acquiring-bank-unavailable.md).
+
+## Impact
+Checkouts are slow. If the bank takes longer than 5 seconds we give up, and the merchant gets a 504 because the card may have been charged.
+
+## First checks
+1. [Dashboard](http://localhost:3000/d/payment-gateway), compare "Payment latency" with "Bank latency". If they rise together, it is the bank. If only ours rises, it is the gateway.
+2. Click a dot high up on "Payment latency" to open that trace, and see which step took the time.
+3. If it is the gateway, check CPU, garbage collection and thread pool queue. In Explore, Prometheus, they start with `dotnet_`.
+4. Did traffic go up, or did we deploy?
+
+## What to do
+- **The bank is slow:** contact the bank, and be ready for AcquiringBankUnavailable.
+- **The gateway is slow after a deployment:** roll back.
+- **Don't raise the bank timeout** to make the errors go away. Merchants would wait longer and requests would pile up.
