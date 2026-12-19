@@ -1,0 +1,14 @@
+# Style rules that fail the build. They live here because .editorconfig must not be changed (see AGENTS.md).
+# Where both files set a rule, .editorconfig wins.
+is_global = true
+
+csharp_style_namespace_declarations = file_scoped
+
+# Unnecessary using directive
+dotnet_diagnostic.IDE0005.severity = warning
+# Unused private member
+dotnet_diagnostic.IDE0051.severity = warning
+# Private member that is written but never read
+dotnet_diagnostic.IDE0052.severity = warning
+# File-scoped namespace
+dotnet_diagnostic.IDE0161.severity = warning
