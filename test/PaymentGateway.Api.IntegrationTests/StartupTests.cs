@@ -68,9 +68,7 @@ public class StartupTests
     }
 
     private static WebApplicationFactory<Program> CreateFactory(string environment) =>
-        new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder
-            .UseEnvironment(environment)
-            .UseSetting("https_port", "443"));
+        new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder.UseEnvironment(environment));
 
     // HSTS is never sent to localhost, so the tests use a realistic host name.
     private static HttpClient CreateHttpsClient(WebApplicationFactory<Program> factory) =>
