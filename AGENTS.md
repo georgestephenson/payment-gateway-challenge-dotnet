@@ -16,6 +16,7 @@ dotnet build                             # warnings are errors (Directory.Build.
 dotnet test                              # all tests; e2e tests need the simulator running
 ./tools/coverage.sh                      # unit + integration; fails below 100% line or branch coverage
 dotnet format --verify-no-changes        # CI fails if this reports changes
+./tools/lint.sh                          # shell scripts and GitHub workflows; needs Docker
 dotnet run --project src/PaymentGateway.Api
 docker compose --profile observability up -d   # optional: API + Grafana LGTM on :3000
 ```
@@ -30,7 +31,7 @@ docker compose --profile observability up -d   # optional: API + Grafana LGTM on
 - **Expected outcomes are values, not exceptions** (validation result, `BankAuthorizationResult`). Exceptions are for bugs.
 - Logging uses `[LoggerMessage]` source-generated methods in `Observability/LogMessages.cs`.
 - Metrics and spans go through `PaymentsTelemetry` (`IMeterFactory` / `ActivitySource`).
-- Respect `.editorconfig` (CRLF line endings for `.cs`).
+- Respect `.editorconfig` (CRLF line endings for `.cs`). Extra style rules that fail the build are in `.globalconfig`.
 - **Writing style (docs, comments, commit messages, PR descriptions):** no emojis, and use a plain hyphen `-` instead of em dashes (`—`) or en dashes (`–`), including in ranges (`14-19`).
 
 ## Hard rules (never break these)
@@ -51,4 +52,4 @@ docker compose --profile observability up -d   # optional: API + Grafana LGTM on
 - **Line and branch coverage stay at 100%.** Don't use `[ExcludeFromCodeCoverage]`. Simplify or remove code that can't be tested, and never write a test without meaningful assertions just to reach the number.
 
 ## Definition of done
-`dotnet format --verify-no-changes`, `dotnet build`, `dotnet test` and `./tools/coverage.sh` all pass, CI is green, and the docs are updated if behaviour or decisions changed. If AI was involved, note it in `docs/ai-usage.md`.
+`dotnet format --verify-no-changes`, `./tools/lint.sh`, `dotnet build`, `dotnet test` and `./tools/coverage.sh` all pass, CI is green, and the docs are updated if behaviour or decisions changed. If AI was involved, note it in `docs/ai-usage.md`.
