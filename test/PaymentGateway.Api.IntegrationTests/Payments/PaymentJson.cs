@@ -27,8 +27,20 @@ internal static class PaymentJson
         return json.ToJsonString().Replace("\"REPLACE\"", rawValue, StringComparison.Ordinal);
     }
 
-    public static Task<HttpResponseMessage> PostPaymentAsync(this HttpClient client, string json) =>
-        client.PostAsync("/api/payments", Content(json), TestContext.Current.CancellationToken);
+    public static Task<HttpResponseMessage> PostPaymentAsync(
+        this HttpClient client,
+        string json,
+        string? idempotencyKey = null)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/payments") { Content = Content(json) };
+
+        if (idempotencyKey is not null)
+        {
+            request.Headers.TryAddWithoutValidation("Idempotency-Key", idempotencyKey);
+        }
+
+        return client.SendAsync(request, TestContext.Current.CancellationToken);
+    }
 
     public static StringContent Content(string json) =>
         new(json, Encoding.UTF8, new MediaTypeHeaderValue("application/json"));

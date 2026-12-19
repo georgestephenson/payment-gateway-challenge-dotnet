@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Time.Testing;
 
 using PaymentGateway.Api.AcquiringBank;
+using PaymentGateway.Api.Idempotency;
 using PaymentGateway.Api.Payments;
 using PaymentGateway.Api.Payments.Contracts;
 using PaymentGateway.Api.Payments.Domain;
@@ -14,6 +15,13 @@ public class PaymentProcessorTests
 
     private readonly FakeBank _bank = new();
     private readonly FakeRepository _repository = new();
+    private readonly FakeTimeProvider _time = new(Now);
+    private readonly InMemoryIdempotencyStore _idempotency;
+
+    public PaymentProcessorTests()
+    {
+        _idempotency = new InMemoryIdempotencyStore(_time);
+    }
 
     [Theory]
     [InlineData(BankOutcome.Authorized, "abc", PaymentStatus.Authorized)]
@@ -68,6 +76,80 @@ public class PaymentProcessorTests
         Assert.Empty(_repository.Saved);
     }
 
+    [Fact]
+    public async Task RepeatedKeyReturnsTheFirstPaymentWithoutCallingTheBankAgain()
+    {
+        var first = Assert.IsType<ProcessPaymentResult.Created>(await ProcessAsync(ValidRequest(), "key"));
+
+        var second = Assert.IsType<ProcessPaymentResult.Replayed>(await ProcessAsync(ValidRequest(), "key"));
+
+        Assert.Same(first.Payment, second.Payment);
+        Assert.Single(_bank.Received);
+        Assert.Single(_repository.Saved);
+    }
+
+    [Fact]
+    public async Task RequestsWithoutAKeyAreAlwaysNewPayments()
+    {
+        await ProcessAsync(ValidRequest());
+        await ProcessAsync(ValidRequest());
+
+        Assert.Equal(2, _bank.Received.Count);
+    }
+
+    [Fact]
+    public async Task ReplayStillWorksAfterTheCardExpires()
+    {
+        _time.SetUtcNow(new DateTimeOffset(2027, 4, 30, 23, 0, 0, TimeSpan.Zero));
+        await ProcessAsync(ValidRequest(), "key");
+
+        _time.SetUtcNow(new DateTimeOffset(2027, 5, 1, 0, 0, 0, TimeSpan.Zero));
+
+        Assert.IsType<ProcessPaymentResult.Replayed>(await ProcessAsync(ValidRequest(), "key"));
+    }
+
+    [Fact]
+    public async Task KeyCannotBeReusedForADifferentPayment()
+    {
+        await ProcessAsync(ValidRequest(), "key");
+
+        Assert.IsType<ProcessPaymentResult.KeyReused>(await ProcessAsync(ValidRequest() with { Amount = 1 }, "key"));
+        Assert.Single(_bank.Received);
+    }
+
+    [Theory]
+    [InlineData(BankOutcome.Unavailable)]
+    [InlineData(BankOutcome.Rejected)]
+    [InlineData(BankOutcome.Unknown)]
+    public async Task KeyCanBeRetriedWhenNoPaymentWasCreated(BankOutcome outcome)
+    {
+        _bank.Result = new BankAuthorizationResult(outcome);
+        await ProcessAsync(ValidRequest(), "key");
+
+        _bank.Result = new BankAuthorizationResult(BankOutcome.Authorized, "abc");
+
+        Assert.IsType<ProcessPaymentResult.Created>(await ProcessAsync(ValidRequest(), "key"));
+    }
+
+    [Fact]
+    public async Task KeyCanBeRetriedAfterARejection()
+    {
+        Assert.IsType<ProcessPaymentResult.Rejected>(await ProcessAsync(ValidRequest() with { Amount = 0 }, "key"));
+
+        Assert.IsType<ProcessPaymentResult.Created>(await ProcessAsync(ValidRequest(), "key"));
+    }
+
+    [Fact]
+    public async Task KeyCanBeRetriedAfterAnUnexpectedError()
+    {
+        _bank.Failure = new InvalidOperationException();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => ProcessAsync(ValidRequest(), "key"));
+
+        _bank.Failure = null;
+
+        Assert.IsType<ProcessPaymentResult.Created>(await ProcessAsync(ValidRequest(), "key"));
+    }
+
     private static ProcessPaymentRequest ValidRequest() => new()
     {
         CardNumber = TestPayments.Pan,
@@ -78,22 +160,22 @@ public class PaymentProcessorTests
         Cvv = TestPayments.Cvv
     };
 
-    private Task<ProcessPaymentResult> ProcessAsync(ProcessPaymentRequest request)
-    {
-        var time = new FakeTimeProvider(Now);
-        return new PaymentProcessor(new ProcessPaymentValidator(time), _bank, _repository, time).ProcessAsync(request);
-    }
+    private Task<ProcessPaymentResult> ProcessAsync(ProcessPaymentRequest request, string? idempotencyKey = null) =>
+        new PaymentProcessor(new ProcessPaymentValidator(_time), _bank, _repository, _idempotency, _time)
+            .ProcessAsync(request, idempotencyKey);
 
     private sealed class FakeBank : IAcquiringBank
     {
         public BankAuthorizationResult Result { get; set; } = new(BankOutcome.Authorized, "abc");
+
+        public Exception? Failure { get; set; }
 
         public List<PaymentDetails> Received { get; } = [];
 
         public Task<BankAuthorizationResult> AuthorizeAsync(PaymentDetails payment)
         {
             Received.Add(payment);
-            return Task.FromResult(Result);
+            return Failure is null ? Task.FromResult(Result) : Task.FromException<BankAuthorizationResult>(Failure);
         }
     }
 
