@@ -62,13 +62,13 @@ Ships in the same PR as Phase 1 (see "Git workflow"), so every later phase is ga
 
 ## Phase 3 - Domain + validation (Must, test-first)
 
-- [ ] Create the `UnitTests` project.
-- [ ] `PaymentStatus` (Authorized, Declined, Rejected) serialised as strings.
-- [ ] `CardNumber` value object (masked `ToString`, `LastFour`, `Reveal()`), `ExpiryDate`, `SupportedCurrencies` allow-list.
-- [ ] `Payment` (immutable, no PAN/CVV).
-- [ ] `ProcessPaymentRequest` wire contract: snake_case, all fields nullable so "missing" can be told apart from "zero".
-- [ ] `ProcessPaymentValidator` with injected `TimeProvider`, returning **all** error codes (e.g. `card_number_invalid`), as in Checkout's `error_codes`.
-- [ ] Table-driven unit tests for every rule and boundary in design §3.1, including current month (valid), last month (expired) and December→January rollover, plus the card, CVV, expiry, amount and currency edge cases in design §9.2.
+- [x] Create the `UnitTests` project.
+- [x] `PaymentStatus` (Authorized, Declined, Rejected) serialised as strings.
+- [x] `CardNumber` value object (masked `ToString`, `LastFour`, `Reveal()`), `ExpiryDate`, `SupportedCurrencies` allow-list.
+- [x] `Payment` (immutable, no PAN/CVV).
+- [x] `ProcessPaymentRequest` wire contract: snake_case, all fields nullable so "missing" can be told apart from "zero".
+- [x] `ProcessPaymentValidator` with injected `TimeProvider`, returning **all** error codes (e.g. `card_number_invalid`), as in Checkout's `error_codes`.
+- [x] Table-driven unit tests for every rule and boundary in design §3.1, including current month (valid), last month (expired) and December→January rollover, plus the card, CVV, expiry, amount and currency edge cases in design §9.2.
 
 **Done when:** every validation rule has a passing positive and negative test.
 
