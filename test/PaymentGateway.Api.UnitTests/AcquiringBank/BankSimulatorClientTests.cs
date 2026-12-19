@@ -1,0 +1,113 @@
+using System.Net;
+using System.Text.Json;
+
+using PaymentGateway.Api.AcquiringBank;
+
+using Polly.CircuitBreaker;
+using Polly.RateLimiting;
+using Polly.Timeout;
+
+namespace PaymentGateway.Api.UnitTests.AcquiringBank;
+
+public class BankSimulatorClientTests
+{
+    [Fact]
+    public async Task RequestMatchesTheBanksFormat()
+    {
+        var handler = StubBankHandler.Returning(HttpStatusCode.OK, """{"authorized":true,"authorization_code":"abc"}""");
+
+        await AuthorizeAsync(handler);
+
+        var (method, uri, body) = Assert.Single(handler.Requests);
+        Assert.Equal(HttpMethod.Post, method);
+        Assert.Equal(new Uri("http://bank.example/payments"), uri);
+
+        var expected = """
+            {"card_number":"2222405343248877","expiry_date":"04/2027","currency":"GBP","amount":1050,"cvv":"987"}
+            """;
+        Assert.True(JsonElement.DeepEquals(JsonElement.Parse(expected), JsonElement.Parse(body)), body);
+    }
+
+    [Theory]
+    [InlineData("""{"authorized":true,"authorization_code":"abc"}""", BankOutcome.Authorized, "abc")]
+    [InlineData("""{"authorized":true}""", BankOutcome.Authorized, null)]
+    [InlineData("""{"authorized":false,"authorization_code":""}""", BankOutcome.Declined, null)]
+    [InlineData("""{"authorized":false}""", BankOutcome.Declined, null)]
+    public async Task BankDecisionIsMapped(string body, BankOutcome outcome, string? authorizationCode)
+    {
+        var result = await AuthorizeAsync(StubBankHandler.Returning(HttpStatusCode.OK, body));
+
+        Assert.Equal(new BankAuthorizationResult(outcome, authorizationCode), result);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("null")]
+    [InlineData("{}")]
+    [InlineData("[]")]
+    [InlineData("<html></html>")]
+    [InlineData("""{"authorized":null}""")]
+    [InlineData("""{"authorized":"yes"}""")]
+    [InlineData("""{"authorized":tr""")]
+    public async Task UnreadableSuccessMeansTheOutcomeIsUnknown(string body)
+    {
+        var result = await AuthorizeAsync(StubBankHandler.Returning(HttpStatusCode.OK, body));
+
+        Assert.Equal(new BankAuthorizationResult(BankOutcome.Unknown), result);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.InternalServerError, BankOutcome.Unavailable)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, BankOutcome.Unavailable)]
+    [InlineData((HttpStatusCode)599, BankOutcome.Unavailable)]
+    [InlineData(HttpStatusCode.BadRequest, BankOutcome.Rejected)]
+    [InlineData(HttpStatusCode.NotFound, BankOutcome.Rejected)]
+    [InlineData(HttpStatusCode.TemporaryRedirect, BankOutcome.Rejected)]
+    public async Task UnsuccessfulStatusIsMapped(HttpStatusCode statusCode, BankOutcome expected)
+    {
+        var result = await AuthorizeAsync(StubBankHandler.Returning(statusCode, "{}"));
+
+        Assert.Equal(new BankAuthorizationResult(expected), result);
+    }
+
+    [Theory]
+    [InlineData(HttpRequestError.ConnectionError, BankOutcome.Unavailable)]
+    [InlineData(HttpRequestError.NameResolutionError, BankOutcome.Unavailable)]
+    [InlineData(HttpRequestError.SecureConnectionError, BankOutcome.Unavailable)]
+    [InlineData(HttpRequestError.ResponseEnded, BankOutcome.Unknown)]
+    [InlineData(HttpRequestError.Unknown, BankOutcome.Unknown)]
+    public async Task ConnectionFailureIsOnlyUnavailableIfNothingWasSent(HttpRequestError error, BankOutcome expected)
+    {
+        var result = await AuthorizeAsync(StubBankHandler.Throwing(new HttpRequestException(error)));
+
+        Assert.Equal(new BankAuthorizationResult(expected), result);
+    }
+
+    public static TheoryData<Exception, BankOutcome> ResilienceFailures => new()
+    {
+        { new BrokenCircuitException(), BankOutcome.Unavailable },
+        { new RateLimiterRejectedException(), BankOutcome.Unavailable },
+        { new TimeoutRejectedException(), BankOutcome.Unknown },
+        { new TaskCanceledException(), BankOutcome.Unknown }
+    };
+
+    [Theory]
+    [MemberData(nameof(ResilienceFailures), DisableDiscoveryEnumeration = true)]
+    public async Task ResilienceFailureIsMapped(Exception exception, BankOutcome expected)
+    {
+        var result = await AuthorizeAsync(StubBankHandler.Throwing(exception));
+
+        Assert.Equal(new BankAuthorizationResult(expected), result);
+    }
+
+    [Fact]
+    public async Task UnexpectedExceptionIsNotHidden() =>
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => AuthorizeAsync(StubBankHandler.Throwing(new InvalidOperationException())));
+
+    private static async Task<BankAuthorizationResult> AuthorizeAsync(StubBankHandler handler)
+    {
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("http://bank.example") };
+        return await new BankSimulatorClient(httpClient).AuthorizeAsync(TestPayments.CreateDetails());
+    }
+}
