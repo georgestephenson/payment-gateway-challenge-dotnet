@@ -1,6 +1,6 @@
 namespace PaymentGateway.Api.Payments;
 
-/// <summary>Machine-readable validation errors, in the style of Checkout.com's <c>error_codes</c>.</summary>
+/// <summary>Machine-readable errors, in the style of Checkout.com's <c>error_codes</c>.</summary>
 public static class PaymentErrorCodes
 {
     public const string CardNumberRequired = "card_number_required";
@@ -16,4 +16,19 @@ public static class PaymentErrorCodes
     public const string AmountInvalid = "amount_invalid";
     public const string CvvRequired = "cvv_required";
     public const string CvvInvalid = "cvv_invalid";
+    public const string BankUnavailable = "bank_unavailable";
+    public const string PaymentOutcomeUnknown = "payment_outcome_unknown";
+
+    private static readonly Dictionary<string, string> WrongTypeCodes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["$.card_number"] = CardNumberInvalid,
+        ["$.expiry_month"] = ExpiryMonthInvalid,
+        ["$.expiry_year"] = ExpiryYearInvalid,
+        ["$.currency"] = CurrencyNotSupported,
+        ["$.amount"] = AmountInvalid,
+        ["$.cvv"] = CvvInvalid
+    };
+
+    /// <summary>The code for a field whose JSON value has the wrong type, such as a number sent as text.</summary>
+    public static string ForWrongType(string jsonPath) => WrongTypeCodes[jsonPath];
 }

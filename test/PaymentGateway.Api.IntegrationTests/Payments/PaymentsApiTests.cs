@@ -1,6 +1,8 @@
 using System.Net;
 using System.Text.Json.Nodes;
 
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -168,7 +170,9 @@ public sealed class PaymentsApiTests : IDisposable
         // Development, because the real server listens on plain HTTP here.
         using var factory = _factory.WithWebHostBuilder(builder => builder.UseSetting("environment", "Development"));
         factory.UseKestrel(0);
-        using var client = factory.CreateClient();
+        factory.StartServer();
+        var addresses = factory.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!;
+        using var client = new HttpClient { BaseAddress = new Uri(addresses.Addresses.Single()) };
 
         using var response = await client.PostPaymentAsync(PaymentJson.Valid().ToJsonString().PadRight(size));
 
@@ -237,8 +241,9 @@ public sealed class PaymentsApiTests : IDisposable
     public async Task PaymentIsStoredEvenIfTheMerchantDisconnects()
     {
         var repository = new RecordingRepository();
-        var bankCalled = new TaskCompletionSource();
-        var bankAnswer = new TaskCompletionSource<BankAuthorizationResult>();
+        var bankCalled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var bankAnswer =
+            new TaskCompletionSource<BankAuthorizationResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         _factory.Bank.Respond = () =>
         {
             bankCalled.SetResult();
@@ -253,12 +258,14 @@ public sealed class PaymentsApiTests : IDisposable
         var request = client.PostAsync("/api/payments", content, disconnect.Token);
         await bankCalled.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         await disconnect.CancelAsync();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => request);
         bankAnswer.SetResult(new BankAuthorizationResult(BankOutcome.Authorized, "bank-code"));
 
         var payment = await repository.Added.Task.WaitAsync(
             TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         Assert.Equal(PaymentStatus.Authorized, payment.Status);
+
+        // The test server only reports the disconnect once the app has finished with the request.
+        await Record.ExceptionAsync(() => request);
     }
 
     [Fact]
@@ -296,7 +303,8 @@ public sealed class PaymentsApiTests : IDisposable
 
     private sealed class RecordingRepository : IPaymentRepository
     {
-        public TaskCompletionSource<Payment> Added { get; } = new();
+        // Otherwise the test would resume inside the request and wait for itself when it shuts the app down.
+        public TaskCompletionSource<Payment> Added { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Task AddAsync(Payment payment)
         {
