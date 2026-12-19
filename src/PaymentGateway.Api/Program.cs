@@ -3,6 +3,8 @@ using System.Text.Json.Serialization;
 
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
+using Microsoft.OpenApi;
+
 using PaymentGateway.Api.AcquiringBank;
 using PaymentGateway.Api.Errors;
 using PaymentGateway.Api.Observability;
@@ -24,7 +26,8 @@ builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.AllowDuplicateProperties = false;
 });
 
-builder.Services.AddOpenApi();
+// Version 3.0, because the ZAP security scan reads types wrongly from .NET's default, 3.1.
+builder.Services.AddOpenApi(options => options.OpenApiVersion = OpenApiSpecVersion.OpenApi3_0);
 builder.Services.AddHealthChecks();
 builder.Services.AddObservability(builder.Configuration);
 builder.Services.AddErrorHandling();
@@ -32,6 +35,13 @@ builder.Services.AddAcquiringBank();
 builder.Services.AddPayments();
 
 var app = builder.Build();
+
+// Stops a browser from treating a response as anything other than its declared type.
+app.Use((context, next) =>
+{
+    context.Response.Headers.XContentTypeOptions = "nosniff";
+    return next(context);
+});
 
 if (!app.Environment.IsDevelopment())
 {
