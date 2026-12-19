@@ -1,0 +1,132 @@
+apiVersion: 1
+
+# The four alerts in docs/design.md section 8.5. Each ratio is empty or NaN when there is no traffic, which counts as OK.
+groups:
+  - orgId: 1
+    name: Payment gateway
+    folder: Payment gateway
+    interval: 30s
+    rules:
+      - uid: acquiring-bank-unavailable
+        title: AcquiringBankUnavailable
+        condition: threshold
+        for: 2m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: More than 5% of bank calls are failing. Merchants can't take payments.
+          runbook_url: https://github.com/georgestephenson/payment-gateway-challenge-dotnet/blob/main/docs/runbooks/acquiring-bank-unavailable.md
+          __dashboardUid__: payment-gateway
+          __panelId__: "11"
+        data:
+          - refId: value
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: value
+              instant: true
+              expr: |
+                sum(rate(payment_gateway_bank_request_duration_seconds_count{outcome=~"unavailable|unknown"}[2m]))
+                / sum(rate(payment_gateway_bank_request_duration_seconds_count[2m]))
+          - refId: threshold
+            datasourceUid: __expr__
+            model:
+              refId: threshold
+              type: threshold
+              expression: value
+              conditions:
+                - evaluator: { type: gt, params: [0.05] }
+      - uid: gateway-high-5xx-rate
+        title: GatewayHigh5xxRate
+        condition: threshold
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: More than 1% of payment requests are getting a server error.
+          runbook_url: https://github.com/georgestephenson/payment-gateway-challenge-dotnet/blob/main/docs/runbooks/gateway-high-5xx-rate.md
+          __dashboardUid__: payment-gateway
+          __panelId__: "3"
+        data:
+          - refId: value
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: value
+              instant: true
+              expr: |
+                sum(rate(http_server_request_duration_seconds_count{http_route="/api/payments/",http_request_method="POST",http_response_status_code=~"5.."}[5m]))
+                / sum(rate(http_server_request_duration_seconds_count{http_route="/api/payments/",http_request_method="POST"}[5m]))
+          - refId: threshold
+            datasourceUid: __expr__
+            model:
+              refId: threshold
+              type: threshold
+              expression: value
+              conditions:
+                - evaluator: { type: gt, params: [0.01] }
+      - uid: authorization-rate-drop
+        title: AuthorizationRateDrop
+        condition: threshold
+        for: 10m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: Fewer than 60% of payments the bank answered were authorised.
+          runbook_url: https://github.com/georgestephenson/payment-gateway-challenge-dotnet/blob/main/docs/runbooks/authorization-rate-drop.md
+          __dashboardUid__: payment-gateway
+          __panelId__: "7"
+        data:
+          - refId: value
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: value
+              instant: true
+              expr: |
+                (sum(rate(payment_gateway_payments_processed_total{status="authorized"}[5m])) or vector(0))
+                / sum(rate(payment_gateway_payments_processed_total{status=~"authorized|declined"}[5m]))
+          - refId: threshold
+            datasourceUid: __expr__
+            model:
+              refId: threshold
+              type: threshold
+              expression: value
+              conditions:
+                - evaluator: { type: lt, params: [0.6] }
+      - uid: payment-latency-high
+        title: PaymentLatencyHigh
+        condition: threshold
+        for: 10m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: 1% of payment requests are taking longer than 1 second.
+          runbook_url: https://github.com/georgestephenson/payment-gateway-challenge-dotnet/blob/main/docs/runbooks/payment-latency-high.md
+          __dashboardUid__: payment-gateway
+          __panelId__: "4"
+        data:
+          - refId: value
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: value
+              instant: true
+              expr: |
+                histogram_quantile(0.99, sum by (le) (rate(http_server_request_duration_seconds_bucket{http_route="/api/payments/",http_request_method="POST"}[5m])))
+          - refId: threshold
+            datasourceUid: __expr__
+            model:
+              refId: threshold
+              type: threshold
+              expression: value
+              conditions:
+                - evaluator: { type: gt, params: [1] }

@@ -33,7 +33,7 @@ public static class ObservabilityRegistration
                     options.EnrichWithHttpResponse = (span, _) => RemoveUrl(span);
                 })
                 .AddHttpClientInstrumentation())
-            .WithLogging();
+            .WithLogging(configureBuilder: null, options => options.IncludeFormattedMessage = true);
 
         // Nothing is sent anywhere unless a collector is configured, so running locally needs no setup.
         if (!string.IsNullOrEmpty(configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]))
