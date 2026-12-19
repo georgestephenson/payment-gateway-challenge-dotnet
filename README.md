@@ -96,7 +96,7 @@ The reasoning is in [design §2](docs/design.md#2-assumptions).
 
 - **Idempotency:** a merchant can safely retry with an `Idempotency-Key` header. Keys last 72 hours, as at Checkout.com. See [design §6](docs/design.md#6-idempotency).
 - **Observability:** one structured log line per request, metrics and traces, all through OpenTelemetry. See [design §8](docs/design.md#8-observability).
-- **CI:** every pull request is built, linted and tested before review.
+- **CI:** every pull request is built, linted, tested and scanned before review. On `main`, the tested container image is also published to the repository's private registry.
 
 The payment flow stays readable because these sit in their own folders.
 
@@ -160,6 +160,19 @@ SCENARIO=load docker compose run --rm k6        # up to 100 payments a second, 3
 Each payment is sent three times at once with the same idempotency key. The run fails if that ever creates more than one payment, if any response is unexpected, or if 1% of requests take over a second.
 
 This catches slowdowns and concurrency bugs. It doesn't show what production could handle, because everything runs on one machine with a simulated bank.
+
+### Security
+
+```bash
+./tools/security.sh   # vulnerable packages, and secrets in the git history; needs Docker and jq
+
+docker compose up -d --build --no-deps bank_simulator api
+./tools/zap/scan.sh   # attacks the running API with OWASP ZAP
+```
+
+ZAP tries known attacks, such as injection, against every endpoint, and the build fails on any finding. It is an automated scan, not a penetration test: it can't find mistakes in the business logic, as a skilled tester would.
+
+CI also scans the container image with Trivy.
 
 ## How it was built
 

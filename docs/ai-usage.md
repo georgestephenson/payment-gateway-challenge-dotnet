@@ -15,13 +15,14 @@ How AI was used to build this project, and how its output was checked. Updated a
 | 7. Observability | Wrote the tests, then the logs, metrics, traces and OpenTelemetry setup | PR review (pending) | Planting leaks on purpose showed that the test on exported telemetry missed a CVV, because the export format is binary. It now checks for that encoding too. An AI code review of the PR found that a card number in the URL was exported on the request span, that a caller could turn off tracing for their own payments, and that two tests shared a trace id and could fail at random. All three were fixed, and the first two have tests that failed before the fix. |
 | 8. Documentation | Wrote the README | PR review (pending) | The README's steps were followed in a clean clone, and every link was checked. |
 | 9. Observability stack | Wrote the container image, dashboard, alerts, runbooks and k6 script | PR review (pending) | Following an alert to its logs in a real browser showed that Grafana's link from a trace to its logs found nothing, although the log existed. The image searched only the few milliseconds the request lasted. Now fixed in our settings. An AI code review of the PR found that no alert fired if the gateway itself went down, that two runbooks could point to the wrong cause, and that Grafana and the API were open to the local network. All four were fixed. |
+| 10. CI completion | Wrote the security, container and end-to-end steps, and the Dependabot settings | PR review (pending) | The first ZAP scan passed, but the API's logs showed that all 694 payments it sent had been rejected as invalid, so it had tested almost nothing. It now sends valid payments, which revealed a missing security header, and it fails if no payment gets through. A problem was planted for each scanner to confirm that it fails. |
 
 ## Measurements
 
-As of phase 9:
+As of phase 10:
 
 - **AI involvement:** every pull request. Claude Code wrote the code, tests and documentation.
-- **Tests:** 297 unit and integration tests and 3 end-to-end tests, with 100% line and branch coverage.
+- **Tests:** 299 unit and integration tests and 3 end-to-end tests, with 100% line and branch coverage.
 - **How the problems above were found:**
 
 | Found by | Problems |
@@ -30,6 +31,6 @@ As of phase 9:
 | Breaking something on purpose to see if a check fails | 3 |
 | Writing the tests or mapping out the failures first | 2 |
 | Code review of the pull request | 22 |
-| Using the finished feature as a reviewer would | 1 |
+| Using the finished feature, or reading its logs, instead of trusting a green result | 2 |
 
 Most were found by reviewing the pull requests or checking an assumption, not by the tests passing.
