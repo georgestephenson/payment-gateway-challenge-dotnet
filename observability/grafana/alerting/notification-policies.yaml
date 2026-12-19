@@ -1,0 +1,11 @@
+apiVersion: 1
+
+# Critical alerts page whoever is on call. Everything else goes to the team channel.
+policies:
+  - orgId: 1
+    receiver: Team channel
+    group_by: [alertname]
+    routes:
+      - receiver: On-call
+        object_matchers:
+          - [severity, "=", critical]

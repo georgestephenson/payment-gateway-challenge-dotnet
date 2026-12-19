@@ -13,3 +13,43 @@ services:
         source: ./imposters
         target: /imposters
       
+
+  # Everything below is optional: docker compose --profile observability up -d --build
+  api:
+    build: .
+    profiles: [observability]
+    ports:
+      - "5067:8080"
+    environment:
+      # Production redirects to HTTPS, which needs a certificate. Development also serves the API docs.
+      ASPNETCORE_ENVIRONMENT: Development
+      BankSimulator__BaseUrl: http://bank_simulator:8080
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4317
+      # Every 5 seconds instead of 60, so dashboards and alerts react quickly in a demo.
+      OTEL_METRIC_EXPORT_INTERVAL: 5000
+    depends_on:
+      - bank_simulator
+      - lgtm
+
+  # Grafana, Prometheus, Loki and Tempo in one container. For local use only.
+  lgtm:
+    image: grafana/otel-lgtm:0.44.0@sha256:9fe7517699e00adb1573b52f5c6217813b1360090629e1f115e2d9f5721a53a2
+    profiles: [observability]
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./observability/grafana/dashboards:/otel-lgtm/payment-gateway:ro
+      - ./observability/grafana/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/payment-gateway.yaml:ro
+      - ./observability/grafana/datasources.yaml:/otel-lgtm/grafana/conf/provisioning/datasources/payment-gateway.yaml:ro
+      - ./observability/grafana/alerting:/otel-lgtm/grafana/conf/provisioning/alerting:ro
+
+  # docker compose run --rm k6, or SCENARIO=alert-demo docker compose run --rm k6
+  k6:
+    image: grafana/k6:2.4.0@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276
+    profiles: [k6]
+    environment:
+      BASE_URL: ${BASE_URL:-http://api:8080}
+      SCENARIO: ${SCENARIO:-smoke}
+    volumes:
+      - ./tools/k6:/scripts:ro
+    command: run /scripts/payments.js

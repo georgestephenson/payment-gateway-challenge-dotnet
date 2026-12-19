@@ -1,0 +1,19 @@
+apiVersion: 1
+
+# Placeholders. Nothing listens on these addresses, so alerts only show in Grafana and delivery errors in its logs are
+# expected. Point them at PagerDuty, Slack or another webhook to send alerts for real.
+contactPoints:
+  - orgId: 1
+    name: On-call
+    receivers:
+      - uid: on-call
+        type: webhook
+        settings:
+          url: http://localhost:9/replace-with-the-on-call-webhook
+  - orgId: 1
+    name: Team channel
+    receivers:
+      - uid: team-channel
+        type: webhook
+        settings:
+          url: http://localhost:9/replace-with-the-team-channel-webhook
