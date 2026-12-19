@@ -58,6 +58,12 @@ jobs:
       - name: Test with 100% coverage gate
         run: ./tools/coverage.sh | tee coverage.log
 
+      - name: Run end-to-end tests against the bank simulator
+        run: |
+          docker compose up --detach bank_simulator
+          curl --silent --output /dev/null --retry 30 --retry-delay 1 --retry-all-errors http://localhost:8080
+          dotnet run --project test/PaymentGateway.Api.EndToEndTests --configuration Release --no-build
+
       - name: Write summary
         if: ${{ !cancelled() }}
         run: |
@@ -77,3 +83,92 @@ jobs:
           path: artifacts/coverage/report
           if-no-files-found: ignore
           retention-days: 14
+
+  security:
+    name: Check packages and secrets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the whole history, because a deleted secret is still a leaked one
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
+
+      - name: Restore
+        run: dotnet restore --locked-mode
+
+      - name: Look for vulnerable packages and secrets
+        run: ./tools/security.sh
+
+  # One job, so the image that is published is the same one that was scanned and tested.
+  container:
+    name: Build, scan and test the container
+    needs: [lint, build-and-test, security]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write # only used on main, by the last step
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/payment-gateway
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build and start the API and bank simulator
+        run: |
+          docker compose build api
+          docker compose up --detach --no-deps bank_simulator api
+          curl --silent --show-error --fail --retry 30 --retry-delay 1 --retry-all-errors http://localhost:5067/health/ready
+
+      - name: Scan the image for vulnerabilities (Trivy)
+        run: |
+          docker save "$(docker compose images api --format json | jq -r '.[0].ID')" --output image.tar
+          docker run --rm --volume "$PWD/image.tar:/image.tar:ro" "$TRIVY" image --input /image.tar \
+            --severity HIGH,CRITICAL --exit-code 1 --no-progress --quiet | tee trivy.log
+        env:
+          TRIVY: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+
+      - name: Attack the API (ZAP)
+        run: ./tools/zap/scan.sh | tee zap.log
+
+      - name: Check speed and duplicate payments (k6 smoke test)
+        run: docker compose run --rm k6 | tee k6.log
+
+      - name: Write summary
+        if: ${{ !cancelled() }}
+        run: |
+          section() {
+            echo "## $1"
+            echo '```'
+            grep -E "$3" "$2" || echo 'This step did not run, or found nothing to report.'
+            echo '```'
+          }
+          {
+            section 'Image vulnerabilities (Trivy)' trivy.log '[│├┌└]'
+            section 'API security scan (ZAP)' zap.log '^(WARN|FAIL)|^\s+http|^Payments'
+            section 'Performance (k6)' k6.log '✓|✗|http_req_duration|duplicate_payments\.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Show API logs
+        if: ${{ failure() }}
+        run: docker compose logs api --tail 100
+
+      - name: Publish the image
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        run: |
+          echo "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          image=$(docker compose images api --format json | jq -r '.[0].ID')
+          for tag in "$GITHUB_SHA" latest; do
+            docker tag "$image" "$IMAGE:$tag"
+            docker push "$IMAGE:$tag"
+          done
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
