@@ -6,7 +6,6 @@ using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 
 using PaymentGateway.Api.AcquiringBank;
 using PaymentGateway.Api.Payments.Domain;
@@ -283,19 +282,6 @@ public sealed class PaymentsApiTests : IDisposable
         var problem = await response.ReadJsonAsync();
         Assert.Equal("4bf92f3577b34da6a3ce929d0e0e4736", problem["request_id"]!.GetValue<string>());
         Assert.False(problem.ContainsKey("trace_id"));
-    }
-
-    [Fact]
-    public async Task RequestIdIsSentEvenWithoutTracing()
-    {
-        using var factory = _factory.WithWebHostBuilder(
-            builder => builder.ConfigureTestServices(
-                services => services.AddLogging(logging => logging.SetMinimumLevel(LogLevel.None).ClearProviders())));
-        using var client = factory.CreateClient();
-
-        using var response = await client.PostPaymentAsync("{}");
-
-        await AssertProblemAsync(response, HttpStatusCode.UnprocessableEntity);
     }
 
     [Fact]

@@ -4,13 +4,16 @@ using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
 
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
+
+using OpenTelemetry.Logs;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Trace;
 
 using PaymentGateway.Api.IntegrationTests.AcquiringBank;
 using PaymentGateway.Api.IntegrationTests.Payments;
@@ -25,6 +28,8 @@ public partial class CardDataTests
 {
     private const string Pan = "2222405343248877";
     private const string Cvv = "9876";
+
+    private static readonly int[] BankStatuses = [200, 400, 500, 503];
 
     private static readonly string[] RequestBodies =
     [
@@ -78,13 +83,22 @@ public partial class CardDataTests
         await using (var factory = CreateFactory(bank.BaseUrl, collector.BaseUrl))
         {
             await SendEveryKindOfRequestAsync(factory);
+            Assert.True(factory.Services.GetRequiredService<TracerProvider>().ForceFlush(10_000));
+            Assert.True(factory.Services.GetRequiredService<MeterProvider>().ForceFlush(10_000));
+            Assert.True(factory.Services.GetRequiredService<LoggerProvider>().ForceFlush(10_000));
         }
 
         Assert.Contains(exported, item => item.Path == "/v1/traces" && item.Body.Contains("payment.process"));
         Assert.Contains(
             exported, item => item.Path == "/v1/metrics" && item.Body.Contains("payment_gateway.payments.processed"));
         Assert.Contains(exported, item => item.Path == "/v1/logs" && item.Body.Contains("Payment processed"));
-        Assert.All(exported, item => AssertNoCardData(item.Body));
+        Assert.All(exported, item =>
+        {
+            AssertNoCardData(item.Body);
+
+            // The export format is binary and puts a text's length in front of it.
+            Assert.DoesNotContain($"{(char)Cvv.Length}{Cvv}", item.Body);
+        });
     }
 
     private static async Task SendEveryKindOfRequestAsync(WebApplicationFactory<Program> factory)
@@ -124,7 +138,7 @@ public partial class CardDataTests
     {
         using var reader = new StreamReader(context.Request.Body);
         var request = await reader.ReadToEndAsync(context.RequestAborted);
-        var status = new[] { 200, 400, 500, 503 }.FirstOrDefault(code => request.Contains($"\"amount\":{code},"));
+        var status = BankStatuses.FirstOrDefault(code => request.Contains($"\"amount\":{code},"));
 
         context.Response.StatusCode = status == 0 ? StatusCodes.Status200OK : status;
         await context.Response.WriteAsync(

@@ -105,12 +105,12 @@ Ships in the same PR as Phase 1 (see "Git workflow"), so every later phase is ga
 
 ## Phase 7 - Observability in code (Must)
 
-- [ ] `PaymentsTelemetry`: `Meter` (via `IMeterFactory`) + `ActivitySource`, with instruments per design §8.2.
-- [ ] `LogMessages.cs` with `[LoggerMessage]` definitions. One canonical payment-processed event.
-- [ ] Make sure request/response bodies are never logged (no HTTP body logging, no body capture in OTel).
-- [ ] OpenTelemetry: `AddOpenTelemetry().WithMetrics(...).WithTracing(...)` + logging. Exporting is enabled only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set, so tests and plain `dotnet run` need nothing else.
-- [ ] Register the resilience telemetry and the `Microsoft.AspNetCore.Hosting` / `System.Net.Http` meters.
-- [ ] Tests: `MetricCollector<long>` asserts counters and tags per outcome. **`FakeLogCollector` asserts the PAN and CVV never appear in any log record.**
+- [x] `PaymentsTelemetry`: `Meter` (via `IMeterFactory`) + `ActivitySource`, with instruments per design §8.2.
+- [x] `LogMessages.cs` with `[LoggerMessage]` definitions. One canonical payment-processed event.
+- [x] Make sure request/response bodies are never logged (no HTTP body logging, no body capture in OTel).
+- [x] OpenTelemetry: `AddOpenTelemetry().WithMetrics(...).WithTracing(...)` + logging. Exporting is enabled only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set, so tests and plain `dotnet run` need nothing else.
+- [x] Register the resilience telemetry and the `Microsoft.AspNetCore.Hosting` / `System.Net.Http` meters.
+- [x] Tests: `MetricCollector<long>` asserts counters and tags per outcome. **`FakeLogCollector` asserts the PAN and CVV never appear in any log record.**
 
 ## Phase 8 - Documentation (Must)
 
