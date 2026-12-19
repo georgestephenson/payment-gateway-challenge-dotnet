@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 
@@ -36,18 +37,12 @@ public sealed class TelemetryTests : IDisposable
     [Fact]
     public async Task PaymentSpanDescribesTheOutcome()
     {
-        var spans = new List<Activity>();
+        var spans = new ConcurrentQueue<Activity>();
         using var listener = new ActivityListener
         {
             ShouldListenTo = source => source.Name == PaymentsTelemetry.Name,
             Sample = (ref _) => ActivitySamplingResult.AllDataAndRecorded,
-            ActivityStopped = span =>
-            {
-                lock (spans)
-                {
-                    spans.Add(span);
-                }
-            }
+            ActivityStopped = spans.Enqueue
         };
         ActivitySource.AddActivityListener(listener);
         _factory.Bank.Returns(BankOutcome.Declined);
