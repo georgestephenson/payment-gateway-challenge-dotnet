@@ -98,10 +98,10 @@ Ships in the same PR as Phase 1 (see "Git workflow"), so every later phase is ga
 
 ## Phase 6 - Idempotency (Must)
 
-- [ ] `IIdempotencyStore` with `TryBegin / Complete / Release`. In-memory implementation with atomic in-flight marker and 72h TTL (Checkout's window) via `TimeProvider`, with an expiry queue so memory stays bounded (design §4.6).
-- [ ] SHA-256 request fingerprint of the canonicalised body (in memory only; the design notes the switch to HMAC if persisted).
-- [ ] Integrate into `PaymentProcessor`, with the lookup **before** validation.
-- [ ] Tests: replay returns an identical body plus `Idempotent-Replayed: true` and **the bank is called once**; different body → 422; concurrent duplicates (`Task.WhenAll`) → exactly one bank call, the others 409; 502 releases the key; TTL expiry; replay of an expired-card payment still succeeds; the idempotency edge cases in design §9.2.
+- [x] `IIdempotencyStore` with `TryBegin / Complete / Release`. In-memory implementation with an in-flight marker and 72h TTL (Checkout's window) via `TimeProvider`, with an expiry queue so memory stays bounded (design §4.6).
+- [x] SHA-256 request fingerprint of the canonicalised body (in memory only; the design notes the switch to HMAC if persisted).
+- [x] Integrate into `PaymentProcessor`, with the lookup **before** validation.
+- [x] Tests: replay returns an identical body plus `Idempotent-Replayed: true` and **the bank is called once**; different body → 422; concurrent duplicates (`Task.WhenAll`) → exactly one bank call, the others 409; 502 releases the key; TTL expiry; replay of an expired-card payment still succeeds; the idempotency edge cases in design §9.2.
 
 ## Phase 7 - Observability in code (Must)
 
