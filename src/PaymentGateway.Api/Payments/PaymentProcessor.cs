@@ -1,4 +1,5 @@
 using PaymentGateway.Api.AcquiringBank;
+using PaymentGateway.Api.Idempotency;
 using PaymentGateway.Api.Payments.Contracts;
 using PaymentGateway.Api.Payments.Domain;
 using PaymentGateway.Api.Payments.Persistence;
@@ -9,9 +10,46 @@ public sealed class PaymentProcessor(
     ProcessPaymentValidator validator,
     IAcquiringBank bank,
     IPaymentRepository repository,
+    IIdempotencyStore idempotency,
     TimeProvider timeProvider)
 {
-    public async Task<ProcessPaymentResult> ProcessAsync(ProcessPaymentRequest request)
+    public async Task<ProcessPaymentResult> ProcessAsync(ProcessPaymentRequest request, string? idempotencyKey)
+    {
+        if (idempotencyKey is null)
+        {
+            return await ProcessNewAsync(request);
+        }
+
+        // This comes before validation, so a retry returns the original payment even if the card has since expired.
+        return await idempotency.TryBeginAsync(idempotencyKey, RequestFingerprint.Compute(request)) switch
+        {
+            IdempotencyAttempt.Started => await ProcessOnceAsync(request, idempotencyKey),
+            IdempotencyAttempt.Completed completed => new ProcessPaymentResult.Replayed(completed.Payment),
+            IdempotencyAttempt.KeyReused => new ProcessPaymentResult.KeyReused(),
+            _ => new ProcessPaymentResult.InProgress()
+        };
+    }
+
+    private async Task<ProcessPaymentResult> ProcessOnceAsync(ProcessPaymentRequest request, string idempotencyKey)
+    {
+        Payment? payment = null;
+
+        try
+        {
+            var result = await ProcessNewAsync(request);
+            payment = (result as ProcessPaymentResult.Created)?.Payment;
+            return result;
+        }
+        finally
+        {
+            // Runs even after an unexpected exception, so a bug can't lock a merchant's key.
+            await (payment is null
+                ? idempotency.ReleaseAsync(idempotencyKey)
+                : idempotency.CompleteAsync(idempotencyKey, payment));
+        }
+    }
+
+    private async Task<ProcessPaymentResult> ProcessNewAsync(ProcessPaymentRequest request)
     {
         var validation = validator.Validate(request);
 

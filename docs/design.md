@@ -255,8 +255,8 @@ sequenceDiagram
 
 ### 4.6 Concurrency and storage
 - `InMemoryPaymentRepository` uses a `ConcurrentDictionary<Guid, Payment>` (the template's `List<T>` wasn't thread-safe and lookups were O(n)).
-- `InMemoryIdempotencyStore` uses a `ConcurrentDictionary` with atomic `TryAdd` for the in-flight marker and a TTL checked against `TimeProvider`.
-- Completed keys also go into a FIFO **expiry queue**. Every key has the same TTL, so the oldest is always at the head, and each new request removes expired keys from the front under a short lock. Evicting only when a key is looked up again would leak memory, because most keys are never reused.
+- `InMemoryIdempotencyStore` keeps a dictionary of keys and a queue of expiry times under **one lock**, so a key can only be claimed once. Every operation is O(1), so the lock is held far more briefly than the bank call it protects.
+- Completed keys go into the FIFO **expiry queue**. Every key has the same TTL, so the oldest is always at the head, and each new request removes expired keys from the front. Evicting only when a key is looked up again would leak memory, because most keys are never reused.
 - The in-flight marker is released in a `finally` unless the payment completed, so an unexpected exception can't lock a key.
 - Both are registered behind interfaces as singletons. In production, Postgres (unique constraint on the idempotency key, per merchant once auth exists) and Redis (`SET NX PX`) would replace them.
 
@@ -294,12 +294,12 @@ This is asymptotically optimal for the requirements. In practice, the bank's net
 
 | Aspect | Design |
 |---|---|
-| Header | `Idempotency-Key`, optional (as at Checkout). Invalid format → 400. |
+| Header | `Idempotency-Key`, optional (as at Checkout). Invalid format, including an empty value → 400 `idempotency_key_invalid`. Ignoring it would leave the merchant unprotected without knowing. |
 | Scope | Global (single implicit merchant). Would become `(merchant_id, key)` with merchant auth. |
-| Fingerprint | SHA-256 of the canonicalised request body, held in memory only. **If the store were persisted, switch to HMAC-SHA256 with a secret key**, because the body contains a PAN and an unkeyed hash of a PAN can be brute-forced. |
-| Same key + same fingerprint, completed | Return the **stored** status code and body, plus `Idempotent-Replayed: true`. The bank is not called again. |
+| Fingerprint | SHA-256 of the parsed request, so whitespace and property order don't matter. Held in memory only. **If the store were persisted, switch to HMAC-SHA256 with a secret key**, because the body contains a PAN and an unkeyed hash of a PAN can be brute-forced. |
+| Same key + same fingerprint, completed | Return the **stored payment** with the same status code, body and `Location`, plus `Idempotent-Replayed: true`. The bank is not called again. |
 | Same key + different fingerprint | `422` `idempotency_key_reused`. |
-| Same key, first request still in flight | `409 Conflict` + `Retry-After: 1`. |
+| Same key, first request still in flight | `409 Conflict` `idempotency_key_in_progress` + `Retry-After: 1`. |
 | What is cached | Only 2xx outcomes, which are the ones that **created a payment** (201). This matches Checkout, which doesn't cache 4xx/5xx. Rejections are deterministic, so they're simply re-evaluated. 502/504 **release** the key so the merchant can retry. |
 | Header name | We use the IETF-standard `Idempotency-Key`. Checkout's own API uses `Cko-Idempotency-Key` with the same semantics; the README notes the difference. |
 | TTL | 72 hours ([Checkout's documented window](https://www.checkout.com/docs/developer-resources/api/idempotency)), evicted through an expiry queue (§4.6). |

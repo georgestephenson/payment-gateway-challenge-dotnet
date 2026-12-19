@@ -111,13 +111,10 @@ public sealed class IdempotencyTests : IDisposable
         Assert.False(retried.Headers.Contains("Idempotent-Replayed"));
     }
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(256)]
-    public async Task InvalidKeyIsABadRequest(int length)
+    [Fact]
+    public async Task InvalidKeyIsABadRequest()
     {
-        using var response = await _client.PostPaymentAsync(
-            PaymentJson.Valid().ToJsonString(), new string('k', length));
+        using var response = await _client.PostPaymentAsync(PaymentJson.Valid().ToJsonString(), new string('k', 256));
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal(

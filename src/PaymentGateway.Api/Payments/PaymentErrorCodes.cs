@@ -18,6 +18,9 @@ public static class PaymentErrorCodes
     public const string CvvInvalid = "cvv_invalid";
     public const string BankUnavailable = "bank_unavailable";
     public const string PaymentOutcomeUnknown = "payment_outcome_unknown";
+    public const string IdempotencyKeyInvalid = "idempotency_key_invalid";
+    public const string IdempotencyKeyReused = "idempotency_key_reused";
+    public const string IdempotencyKeyInProgress = "idempotency_key_in_progress";
 
     private static readonly Dictionary<string, string> WrongTypeCodes = new(StringComparer.OrdinalIgnoreCase)
     {
