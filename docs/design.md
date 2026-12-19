@@ -303,7 +303,7 @@ This is asymptotically optimal for the requirements. In practice, the bank's net
    - No request/response body logging (HTTP logging limited to method, path, status and duration). OTel HTTP instrumentation doesn't capture bodies.
    - **A test** that sends a payment and asserts the PAN and CVV never appear in captured logs (`FakeLogCollector`) or span attributes.
 2. Only the last four digits are returned (brief requirement).
-3. HTTPS redirection and HSTS outside development. The container runs as non-root on a chiseled/distroless base image.
+3. HTTPS redirection and HSTS outside development. The redirect needs to know the public HTTPS port, so `appsettings.json` sets `https_port` to 443 (override it with the `HTTPS_PORT` environment variable). Without it ASP.NET Core only logs a warning and serves plain HTTP. The container runs as non-root on a chiseled/distroless base image.
 4. No authentication (see non-goals). This is the most important gap for production, and the README says so.
 5. Dependencies: avoid packages that recently went commercial (MediatR, AutoMapper, FluentAssertions v8+). None are needed here.
 
@@ -445,7 +445,7 @@ GitHub Actions, `.github/workflows/ci.yml`, triggered on pull requests and pushe
 
 ```mermaid
 flowchart LR
-  A[lint<br/>dotnet format --verify-no-changes] --> B[build<br/>-warnaserror, locked restore]
+  A[lint<br/>dotnet format --verify-no-changes] --> B[build<br/>warnings as errors, locked restore]
   B --> C[unit + integration tests<br/>100% line + branch coverage gate]
   B --> D[e2e tests<br/>docker compose up bank_simulator]
   B --> E[security<br/>vulnerable pkgs · gitleaks]
@@ -455,6 +455,7 @@ flowchart LR
 ```
 
 - `global.json` pins the SDK. `Directory.Packages.props` gives central package management, and NuGet lock files make restores reproducible.
+- NuGet audit warnings (`NU1900`-`NU1905`) are the one exception to warnings as errors. A new advisory, or an unreachable audit source, would otherwise break `dotnet restore` on unchanged code. Use plain `dotnet build`: the `-warnaserror` flag overrides this exception. The security job (Phase 10) is the gate for vulnerable packages.
 - Test results, coverage and scanner output are published to the job summary. The repo is private, and Code Security isn't assumed, so nothing depends on the Security tab. CodeQL can be added if that changes.
 - The pipeline runs for real on every PR to the private repo. One deliberately failing PR shows that the gates catch problems.
 - `dependabot.yml` covers NuGet, GitHub Actions and Docker.
@@ -499,6 +500,7 @@ Checkout says *"an AI-first mindset ... [is] now fundamental to how we hire and 
 | Performance tests | k6, also used as the demo traffic generator | Separate shell script, NBomber, JMeter | One tool for both jobs, runs from a container, thresholds live in the script. |
 | Security testing | Automated ZAP scan in CI | Manual pen test, no scan | Repeatable on every PR. A real pen test needs a deployed system and a specialist. |
 | Coverage | 100% line and branch, enforced in CI | Report only | Objective and provable with one command. |
+| NuGet audit warnings | Reported, but not build errors | Errors like every other warning | Advisories are published at any time, so a clean clone could stop building with no code change. The CI security job (Phase 10) fails on them instead. |
 | Idempotency window | 72h, 2xx-only caching | 24h | Matches Checkout's documented behaviour. |
 
 ---

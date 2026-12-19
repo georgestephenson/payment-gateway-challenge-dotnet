@@ -29,7 +29,7 @@ Deliberately **not** built (beyond the brief and not a recruiter priority): merc
 
 - [x] Add `global.json` pinning the .NET 10 SDK (`10.0.1xx`, `rollForward: latestFeature`).
 - [x] Retarget the projects to `net10.0`. Migrate `PaymentGateway.sln` → `PaymentGateway.slnx` (`dotnet sln migrate`).
-- [x] `Directory.Build.props`: `Nullable=enable`, `ImplicitUsings`, `TreatWarningsAsErrors`, `AnalysisLevel=latest-recommended`, `EnforceCodeStyleInBuild`.
+- [x] `Directory.Build.props`: `Nullable=enable`, `ImplicitUsings`, `TreatWarningsAsErrors`, `AnalysisLevel=latest-recommended`, `EnforceCodeStyleInBuild`. NuGet audit warnings stay warnings (design §10).
 - [x] `Directory.Packages.props` (central package management) + `RestorePackagesWithLockFile`.
 - [x] Replace Swashbuckle with `Microsoft.AspNetCore.OpenApi` + `Scalar.AspNetCore` (dev only).
 - [x] Replace the template's test project with `IntegrationTests`. `UnitTests` arrives in Phase 3 and `EndToEndTests` in Phase 5, when there's something to test (an empty test project fails the run). Upgrade to xUnit v3 + `Microsoft.AspNetCore.Mvc.Testing` 10.x (the template had a mismatched 6.0.24).
@@ -40,13 +40,13 @@ Deliberately **not** built (beyond the brief and not a recruiter priority): merc
 - [x] Remove the template's code that gets replaced: `PostPaymentRequest` (int last four / int CVV), duplicate `Get`/`PostPaymentResponse` models, the `List<T>` repository, the namespace/folder mismatch on `PaymentStatus`, and the GET endpoint that returned `200 null` instead of 404.
 - [x] Respect `.editorconfig` (CRLF for `.cs`, don't modify the file) and leave `imposters/` untouched.
 
-**Done when:** `dotnet build -warnaserror`, `dotnet test` and `./tools/coverage.sh` pass on a clean clone. **Every later phase also ends at 100% line and branch coverage.**
+**Done when:** `dotnet build`, `dotnet test` and `./tools/coverage.sh` pass on a clean clone. **Every later phase also ends at 100% line and branch coverage.**
 
 ## Phase 2 - CI skeleton (Must)
 
 Ships in the same PR as Phase 1 (see "Git workflow"), so every later phase is gated by CI.
-- [ ] `.github/workflows/ci.yml`: checkout → setup-dotnet (from `global.json`) → `dotnet restore --locked-mode` → `dotnet format --verify-no-changes` → `dotnet build -c Release --no-restore` → `./tools/coverage.sh` (unit + integration, fails below 100%) with results and coverage written to the job summary.
-- [ ] Pin actions to SHAs. Set `permissions: contents: read`. Add a concurrency group to cancel superseded runs.
+- [x] `.github/workflows/ci.yml`: checkout → setup-dotnet (from `global.json`) → `dotnet restore --locked-mode` → `dotnet format --verify-no-changes` → `dotnet build -c Release --no-restore` → `./tools/coverage.sh` (unit + integration, fails below 100%) with results and coverage written to the job summary.
+- [x] Pin actions to SHAs. Set `permissions: contents: read`. Add a concurrency group to cancel superseded runs.
 
 **Done when:** a PR in our own private repo shows a green check.
 

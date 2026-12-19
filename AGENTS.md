@@ -12,7 +12,7 @@ A card **payment gateway** API for the Checkout.com take-home assessment. Mercha
 ```bash
 docker compose up -d bank_simulator      # bank simulator on :8080 (needed for e2e tests and running locally)
 dotnet restore --locked-mode
-dotnet build -warnaserror
+dotnet build                             # warnings are errors (Directory.Build.props)
 dotnet test                              # all tests; e2e tests need the simulator running
 ./tools/coverage.sh                      # unit + integration; fails below 100% line or branch coverage
 dotnet format --verify-no-changes        # CI fails if this reports changes
@@ -51,4 +51,4 @@ docker compose --profile observability up -d   # optional: API + Grafana LGTM on
 - **Line and branch coverage stay at 100%.** Don't use `[ExcludeFromCodeCoverage]`. Simplify or remove code that can't be tested, and never write a test without meaningful assertions just to reach the number.
 
 ## Definition of done
-`dotnet format --verify-no-changes`, `dotnet build -warnaserror`, `dotnet test` and `./tools/coverage.sh` all pass, CI is green, and the docs are updated if behaviour or decisions changed. If AI was involved, note it in `docs/ai-usage.md`.
+`dotnet format --verify-no-changes`, `dotnet build`, `dotnet test` and `./tools/coverage.sh` all pass, CI is green, and the docs are updated if behaviour or decisions changed. If AI was involved, note it in `docs/ai-usage.md`.
