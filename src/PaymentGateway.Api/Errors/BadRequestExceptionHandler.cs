@@ -2,6 +2,7 @@ using System.Text.Json;
 
 using Microsoft.AspNetCore.Diagnostics;
 
+using PaymentGateway.Api.Observability;
 using PaymentGateway.Api.Payments;
 
 namespace PaymentGateway.Api.Errors;
@@ -10,7 +11,9 @@ namespace PaymentGateway.Api.Errors;
 /// Turns a request body that couldn't be read into a 400, a 415 if its charset doesn't exist, or a 422 if only a
 /// field's type was wrong.
 /// </summary>
-public sealed class BadRequestExceptionHandler : IExceptionHandler
+public sealed class BadRequestExceptionHandler(
+    PaymentsTelemetry telemetry,
+    ILogger<BadRequestExceptionHandler> logger) : IExceptionHandler
 {
     public async ValueTask<bool> TryHandleAsync(
         HttpContext httpContext,
@@ -28,11 +31,17 @@ public sealed class BadRequestExceptionHandler : IExceptionHandler
             return false;
         }
 
-        var problem = GetInvalidFieldCode(badRequest) is { } errorCode
-            ? PaymentProblems.Rejected([errorCode])
-            : TypedResults.Problem(statusCode: badRequest.StatusCode);
+        if (GetInvalidFieldCode(badRequest) is { } errorCode)
+        {
+            telemetry.PaymentRejected(currency: null);
+            logger.PaymentRejected(errorCode);
+            await PaymentProblems.Rejected([errorCode]).ExecuteAsync(httpContext);
+        }
+        else
+        {
+            await TypedResults.Problem(statusCode: badRequest.StatusCode).ExecuteAsync(httpContext);
+        }
 
-        await problem.ExecuteAsync(httpContext);
         return true;
     }
 

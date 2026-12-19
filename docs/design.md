@@ -317,7 +317,7 @@ This is asymptotically optimal for the requirements. In practice, the bank's net
    - The `CardNumber` value object with a masked `ToString()`.
    - `[LoggerMessage]` source-generated logs whose signatures only accept safe fields, so there is nowhere to pass a PAN. (A redaction library such as `Microsoft.Extensions.Compliance.Redaction` would be redundant here. It's worth adding once many teams log payment objects.)
    - No request/response body logging (HTTP logging limited to method, path, status and duration). OTel HTTP instrumentation doesn't capture bodies.
-   - **A test** that sends a payment and asserts the PAN and CVV never appear in captured logs (`FakeLogCollector`) or span attributes.
+   - **Tests** (`CardDataTests`) that send every kind of request, including malformed ones, with every log level on and a bank that echoes the card data back. They assert that the PAN and CVV never appear in logs, spans, responses or the telemetry sent to the collector.
 2. Only the last four digits are returned (brief requirement).
 3. HTTPS redirection and HSTS outside development. HSTS is added as the response starts, because the exception handler clears headers that were set earlier. The redirect needs to know the public HTTPS port, so `appsettings.json` sets `https_port` to 443 (override it with the `HTTPS_PORT` environment variable). Without it ASP.NET Core only logs a warning and serves plain HTTP. The container runs as non-root on a chiseled/distroless base image.
 4. No authentication (see non-goals). This is the most important gap for production, and the README says so.
@@ -333,7 +333,8 @@ This is asymptotically optimal for the requirements. In practice, the bank's net
 
 ### 8.1 Logs
 - Built-in `ILogger` with `[LoggerMessage]` source generators (zero-alloc, compile-time templates) and the OTel logs exporter. Locally the console uses the JSON formatter.
-- **One canonical "payment processed" event per request**, with `payment_id`, `status`, `currency`, `amount`, `bank_outcome`, `bank_duration_ms` and `idempotency_result`. `trace_id`/`span_id` are attached automatically.
+- **Each request logs exactly one event**, which says what happened: processed, rejected, bank unavailable, outcome unknown, refused by the bank, replayed, key in progress or key reused. The processed event has `PaymentId`, `Status`, `Currency`, `Amount` and `BankDurationMs`. Trace and span ids are attached automatically.
+- The framework's own logs are kept at Warning, so they don't bury these events.
 - Level policy:
   - **Information:** business outcomes, including declines and rejections. These are normal, not errors.
   - **Warning:** bank unavailable, circuit open, idempotency conflict or mismatch.
@@ -345,7 +346,7 @@ Custom metrics come from a `Meter` created through `IMeterFactory`, following OT
 
 | Instrument | Type | Tags |
 |---|---|---|
-| `payment_gateway.payments.processed` | Counter | `status` (authorized/declined/rejected/failed), `currency` |
+| `payment_gateway.payments.processed` | Counter | `status` (authorized/declined/rejected/failed), `currency`. Replays aren't counted, because no new payment was attempted. |
 | `payment_gateway.bank.request.duration` | Histogram (s) | `outcome` |
 | `payment_gateway.idempotency.outcomes` | Counter | `result` |
 
