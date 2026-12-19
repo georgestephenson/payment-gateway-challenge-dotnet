@@ -83,6 +83,7 @@ The API follows **Checkout.com's public API conventions** where they don't confl
 | `cvv` | required, 3-4 chars, digits only | `cvv_required`, `cvv_invalid` |
 
 **Strict parsing**
+- A `null`, absent or empty string is **missing** (`_required`). Anything else that breaks a rule, including whitespace, is `_invalid`.
 - "Digits" means ASCII `0-9` (`char.IsAsciiDigit`). `char.IsDigit` also accepts digits from other scripts, and a `^[0-9]{3}$` regex accepts a trailing newline.
 - A field of the **wrong type or out of range** (`"amount": 10.5`, `"amount": "100"`, `"amount": 2147483648`, a numeric `card_number`) is a validation failure: `422 Rejected` with that field's `_invalid` code. The brief lists "must be an integer" as a validation rule. Parsing stops at the first such field, so only that code is returned.
 - **Broken JSON syntax**, a missing body, a non-object body or duplicate properties are `400`. Unknown extra properties are ignored.
@@ -227,6 +228,7 @@ sequenceDiagram
 
 ### 4.4 Key types
 - **`CardNumber`** is a value object. Its `ToString()` returns `************8877` and it exposes `LastFour`. The raw PAN is only reachable through an explicit `Reveal()` used in one place: building the bank request. This makes accidental logging of the PAN hard.
+- **`PaymentDetails`** is what the validator returns when every rule passes: parsed, non-null values ready for the bank. It carries the CVV, so it's a class, not a record (a record's generated `ToString()` prints every property). `ProcessPaymentRequest` overrides `ToString()` for the same reason.
 - **`ExpiryDate(Month, Year)`** has `IsExpiredAt(DateTimeOffset)`.
 - **`SupportedCurrencies`** is a static allow-list (GBP, USD, EUR). Amount and currency stay as plain fields; a `Money` type adds nothing at this size.
 - **`Payment`** is immutable: `Id, Status, CardLastFour, Expiry, Currency, Amount, AuthorizationCode?, CreatedAt`. It **never holds the PAN or CVV**. PCI DSS forbids storing CVV after authorisation, and we have no reason to store the PAN.
