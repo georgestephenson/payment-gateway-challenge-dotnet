@@ -456,17 +456,21 @@ GitHub Actions, `.github/workflows/ci.yml`, triggered on pull requests and pushe
 
 ```mermaid
 flowchart LR
-  A[lint<br/>dotnet format --verify-no-changes] --> B[build<br/>warnings as errors, locked restore]
+  L[lint<br/>ShellCheck · actionlint · zizmor]
+  A[format<br/>dotnet format --verify-no-changes] --> B[build and lint C#<br/>warnings as errors, locked restore]
   B --> C[unit + integration tests<br/>100% line + branch coverage gate]
   B --> D[e2e tests<br/>docker compose up bank_simulator]
   B --> E[security<br/>vulnerable pkgs · gitleaks]
   B --> G[k6 smoke<br/>latency + error thresholds]
   B --> H[ZAP API scan<br/>fails on high or medium]
-  C & D & E & G & H --> F[container<br/>docker build · Trivy scan<br/>push to GHCR on main]
+  L & C & D & E & G & H --> F[container<br/>docker build · Trivy scan<br/>push to GHCR on main]
 ```
 
 - `global.json` pins the SDK. `Directory.Packages.props` gives central package management, and NuGet lock files make restores reproducible.
 - NuGet audit warnings (`NU1900`-`NU1905`) are the one exception to warnings as errors. A new advisory, or an unreachable audit source, would otherwise break `dotnet restore` on unchanged code. Use plain `dotnet build`: the `-warnaserror` flag overrides this exception. The security job (Phase 10) is the gate for vulnerable packages.
+- **Linting** covers every language in the repo:
+  - **C#:** the .NET SDK analyzers (`latest-recommended`) and the style rules in `.globalconfig` run as part of `dotnet build`, where any warning is an error. The rules are in `.globalconfig` because `.editorconfig` mustn't be changed.
+  - **Shell scripts and workflows:** `./tools/lint.sh` runs ShellCheck, actionlint (mistakes in workflows) and zizmor (security problems in workflows, such as unpinned actions). Images are pinned by digest, so results only change when we change them.
 - Test results, coverage and scanner output are published to the job summary. The repo is private, and Code Security isn't assumed, so nothing depends on the Security tab. CodeQL can be added if that changes.
 - The pipeline runs for real on every PR to the private repo. One deliberately failing PR shows that the gates catch problems.
 - `dependabot.yml` covers NuGet, GitHub Actions and Docker.
@@ -512,6 +516,7 @@ Checkout says *"an AI-first mindset ... [is] now fundamental to how we hire and 
 | Performance tests | k6, also used as the demo traffic generator | Separate shell script, NBomber, JMeter | One tool for both jobs, runs from a container, thresholds live in the script. |
 | Security testing | Automated ZAP scan in CI | Manual pen test, no scan | Repeatable on every PR. A real pen test needs a deployed system and a specialist. |
 | Coverage | 100% line and branch, enforced in CI | Report only | Objective and provable with one command. |
+| C# linting | SDK analyzers (`latest-recommended`) + a few style rules | `latest-all`, Meziantou, SonarAnalyzer, StyleCop | Tried on this code: `latest-all` and Meziantou reported mostly library rules such as `ConfigureAwait`, and no bugs. Sonar works best with a server, and StyleCop is mostly about style, which `.editorconfig` covers. |
 | NuGet audit warnings | Reported, but not build errors | Errors like every other warning | Advisories are published at any time, so a clean clone could stop building with no code change. The CI security job (Phase 10) fails on them instead. |
 | Idempotency window | 72h, 2xx-only caching | 24h | Matches Checkout's documented behaviour. |
 

@@ -50,6 +50,11 @@ Ships in the same PR as Phase 1 (see "Git workflow"), so every later phase is ga
 
 **Done when:** a PR in our own private repo shows a green check.
 
+### Linting (added after Phase 4)
+- [x] `.globalconfig`: style rules that fail the build (unused usings, unused private members, file-scoped namespaces).
+- [x] `tools/lint.sh` and a `lint` CI job: ShellCheck, actionlint and zizmor, with images pinned by digest.
+- [ ] Add hadolint when the `Dockerfile` arrives in Phase 9.
+
 ### Exercising the pipeline on the private repo
 - Work on short-lived branches and merge through PRs, so every phase leaves a CI run in the history. That history is evidence for reviewers.
 - **Prove the gates fail when they should.** Open one deliberately broken PR (for example, log the raw card number) and show the PAN-never-logged test turning it red, then close it. That's a stronger demo than a list of green ticks.
