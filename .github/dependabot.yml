@@ -1,0 +1,51 @@
+version: 2
+
+# One pull request a week for each kind of dependency. Waiting a week before taking a release gives time for a bad or
+# compromised one to be noticed. Security updates don't wait.
+updates:
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      nuget:
+        patterns: ['*']
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions:
+        patterns: ['*']
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      docker:
+        patterns: ['*']
+    ignore:
+      # Stay on .NET 10, the long-term support version.
+      - dependency-name: 'dotnet/*'
+        update-types: ['version-update:semver-major']
+
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      docker-compose:
+        patterns: ['*']
+    ignore:
+      # The bank simulator comes with the assessment.
+      - dependency-name: bbyars/mountebank
