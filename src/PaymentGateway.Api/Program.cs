@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
 using PaymentGateway.Api.AcquiringBank;
 using PaymentGateway.Api.Errors;
+using PaymentGateway.Api.Observability;
 using PaymentGateway.Api.Payments;
 
 using Scalar.AspNetCore;
@@ -25,6 +26,7 @@ builder.Services.ConfigureHttpJsonOptions(options =>
 
 builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks();
+builder.Services.AddObservability(builder.Configuration);
 builder.Services.AddErrorHandling();
 builder.Services.AddAcquiringBank();
 builder.Services.AddPayments();
