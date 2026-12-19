@@ -278,7 +278,7 @@ public sealed class PaymentsApiTests : IDisposable
 
         var paths = (await response.ReadJsonAsync())["paths"]!;
         Assert.Equal(
-            ["201", "400", "413", "415", "422", "502", "504"],
+            ["201", "400", "409", "413", "415", "422", "502", "504"],
             paths["/api/payments"]!["post"]!["responses"]!.AsObject().Select(entry => entry.Key).Order());
         Assert.Equal(
             ["200", "404"],
