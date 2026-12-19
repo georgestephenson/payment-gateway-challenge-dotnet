@@ -14,7 +14,7 @@ lint() {
 }
 
 echo "Shell scripts (ShellCheck)"
-lint "$shellcheck" tools/*.sh
+lint "$shellcheck" tools/*.sh tools/*/*.sh
 
 echo "Dockerfile (hadolint)"
 lint "$hadolint" hadolint Dockerfile
@@ -22,5 +22,5 @@ lint "$hadolint" hadolint Dockerfile
 echo "Workflow correctness (actionlint)"
 lint "$actionlint"
 
-echo "Workflow security (zizmor)"
-lint "$zizmor" --offline --no-progress .github/workflows
+echo "Workflow and Dependabot security (zizmor)"
+lint "$zizmor" --offline --no-progress .github
