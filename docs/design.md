@@ -457,7 +457,10 @@ One script, three scenarios. It doubles as the traffic generator for the alert d
 
 ZAP reads the OpenAPI document and attacks every endpoint with injection, malformed-input and information-leak checks. It runs against the API and the bank simulator in CI, never against anything we don't own.
 
-- The build fails on high or medium findings. Any accepted finding is listed in `tools/zap/rules.tsv` with its reason.
+- The build fails on any finding, even a low one, and none are accepted.
+- **The scan has to get past validation to be worth anything.** On its own, ZAP sent payments that were all rejected as invalid, and still reported success. `tools/zap/zap.properties` gives it valid details to start from, and `scan.sh` fails if no payment was processed during the scan.
+- The API publishes OpenAPI 3.0, because ZAP misreads types in .NET's default, 3.1, and sent amounts as text.
+- ZAP's self-update is off, so a result only changes when we change its version.
 - It adds to the abuse cases in §9.2 and the dependency, secret and image scans in §10.
 - **This isn't a penetration test.** A scanner finds known patterns. It can't find business-logic flaws or chain weaknesses together the way a skilled tester does. A real pen test needs a deployed environment and an independent specialist, so it's future work (§13).
 
@@ -470,23 +473,21 @@ GitHub Actions, `.github/workflows/ci.yml`, triggered on pull requests and pushe
 ```mermaid
 flowchart LR
   L[lint<br/>ShellCheck · hadolint · actionlint · zizmor]
-  A[format<br/>dotnet format --verify-no-changes] --> B[build and lint C#<br/>warnings as errors, locked restore]
-  B --> C[unit + integration tests<br/>100% line + branch coverage gate]
-  B --> D[e2e tests<br/>docker compose up bank_simulator]
-  B --> E[security<br/>vulnerable pkgs · gitleaks]
-  B --> G[k6 smoke<br/>latency + error thresholds]
-  B --> H[ZAP API scan<br/>fails on high or medium]
-  L & C & D & E & G & H --> F[container<br/>docker build · Trivy scan<br/>push to GHCR on main]
+  B[build and test<br/>format · build · C# lint<br/>unit + integration tests, 100% coverage<br/>e2e tests against the simulator]
+  E[security<br/>vulnerable packages · gitleaks]
+  L & B & E --> F[container<br/>build · Trivy · ZAP · k6 smoke<br/>push to GHCR on main]
 ```
 
+- **The image that is published is the one that was tested.** The container job builds it once, scans it, attacks it with ZAP, runs the k6 smoke test against it, and only then pushes it. Pull requests do everything except the push.
+- The security checks are scripts (`./tools/security.sh`, `./tools/zap/scan.sh`), so they run the same way locally.
 - `global.json` pins the SDK. `Directory.Packages.props` gives central package management, and NuGet lock files make restores reproducible.
-- NuGet audit warnings (`NU1900`-`NU1905`) are the one exception to warnings as errors. A new advisory, or an unreachable audit source, would otherwise break `dotnet restore` on unchanged code. Use plain `dotnet build`: the `-warnaserror` flag overrides this exception. The security job (Phase 10) is the gate for vulnerable packages.
+- NuGet audit warnings (`NU1900`-`NU1905`) are the one exception to warnings as errors. A new advisory, or an unreachable audit source, would otherwise break `dotnet restore` on unchanged code. Use plain `dotnet build`: the `-warnaserror` flag overrides this exception. The security job is the gate for vulnerable packages.
 - **Linting** covers every language in the repo:
   - **C#:** the .NET SDK analyzers (`latest-recommended`) and the style rules in `.globalconfig` run as part of `dotnet build`, where any warning is an error. The rules are in `.globalconfig` because `.editorconfig` mustn't be changed.
   - **Shell scripts, Dockerfile and workflows:** `./tools/lint.sh` runs ShellCheck, hadolint, actionlint (mistakes in workflows) and zizmor (security problems in workflows, such as unpinned actions). Images are pinned by digest, so results only change when we change them.
 - Test results, coverage and scanner output are published to the job summary. The repo is private, and Code Security isn't assumed, so nothing depends on the Security tab. CodeQL can be added if that changes.
 - The pipeline runs for real on every PR to the private repo. One deliberately failing PR shows that the gates catch problems.
-- `dependabot.yml` covers NuGet, GitHub Actions and Docker.
+- `dependabot.yml` covers NuGet, GitHub Actions and Docker with one grouped pull request each per week. It waits 7 days before taking a new release, in case the release is faulty or compromised. Images named in `tools/*.sh` and `ci.yml` are outside its reach and are updated by hand.
 - Deployment (CD) is out of scope. The README describes the next step: staging deploy, canary gated on the §8.5 alerts, and automatic rollback.
 
 ---
@@ -527,10 +528,11 @@ Checkout says *"an AI-first mindset ... [is] now fundamental to how we hire and 
 | Ids | UUIDv7 | UUIDv4 | Time-ordered, good for indexes and debugging. |
 | Wrong-typed fields | 422 Rejected | 400 | "Must be an integer" is a validation rule in the brief, and Checkout validates data types too. |
 | Performance tests | k6, also used as the demo traffic generator | Separate shell script, NBomber, JMeter | One tool for both jobs, runs from a container, thresholds live in the script. |
+| CI jobs | Four: lint, build and test, security, container | A job for each check | Separate jobs would each rebuild the code or the image, and the published image wouldn't be the one that was tested. Also uses fewer metered minutes. |
 | Security testing | Automated ZAP scan in CI | Manual pen test, no scan | Repeatable on every PR. A real pen test needs a deployed system and a specialist. |
 | Coverage | 100% line and branch, enforced in CI | Report only | Objective and provable with one command. |
 | C# linting | SDK analyzers (`latest-recommended`) + a few style rules | `latest-all`, Meziantou, SonarAnalyzer, StyleCop | Tried on this code: `latest-all` and Meziantou reported mostly library rules such as `ConfigureAwait`, and no bugs. Sonar works best with a server, and StyleCop is mostly about style, which `.editorconfig` covers. |
-| NuGet audit warnings | Reported, but not build errors | Errors like every other warning | Advisories are published at any time, so a clean clone could stop building with no code change. The CI security job (Phase 10) fails on them instead. |
+| NuGet audit warnings | Reported, but not build errors | Errors like every other warning | Advisories are published at any time, so a clean clone could stop building with no code change. The CI security job fails on them instead. |
 | Idempotency window | 72h, 2xx-only caching | 24h | Matches Checkout's documented behaviour. |
 | CVV in the idempotency fingerprint | Left out | Include it; HMAC with a key generated at startup | Even a hash of the CVV shouldn't be kept after authorisation. An HMAC key in the same memory wouldn't protect it. |
 

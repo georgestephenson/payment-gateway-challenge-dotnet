@@ -19,6 +19,8 @@ dotnet format --verify-no-changes        # CI fails if this reports changes
 ./tools/lint.sh                          # shell scripts, Dockerfile and GitHub workflows; needs Docker
 dotnet run --project src/PaymentGateway.Api
 docker compose --profile observability up -d --build   # optional: API on :5067 + Grafana on :3000
+./tools/security.sh                      # vulnerable packages and secrets; needs Docker and jq
+./tools/zap/scan.sh                      # ZAP scan; needs the API and simulator running in compose
 docker compose run --rm k6               # k6 smoke test against that API; SCENARIO=load or alert-demo for the others
 ```
 

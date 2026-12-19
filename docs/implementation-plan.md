@@ -116,7 +116,7 @@ Ships in the same PR as Phase 1 (see "Git workflow"), so every later phase is ga
 
 ### `README.md` (root): concise but complete, written for the assessors
 
-The k6 and observability parts were added in Phase 9. The ZAP part is added in Phase 10, when there is something to describe.
+The k6 and observability parts were added in Phase 9. The ZAP part was added in Phase 10.
 
 It replaces the template README. Target: readable in **~10 minutes**, with every section linking to `docs/` for depth rather than repeating it. It must explain **every step of our process: design, planning and implementation**.
 
@@ -172,13 +172,19 @@ It replaces the template README. Target: readable in **~10 minutes**, with every
 
 ## Phase 10 - CI completion (Should)
 
-- [ ] `e2e` job: `docker compose up -d bank_simulator`, wait for port 8080, run `EndToEndTests`.
-- [ ] `security` job: `dotnet package list --vulnerable --include-transitive` (fail on any) and the gitleaks CLI (secret scan of the history). Results go to the job summary. CodeQL is skipped while the repo is private (see Phase 2 notes) and can be switched on if the repo becomes public or gains Code Security.
-- [ ] `performance` job: start the API and simulator, run the k6 `smoke` scenario, fail on a missed threshold. Summary goes to the job summary.
-- [ ] `zap` job: start the API (Development, so the OpenAPI document is served) and simulator, run ZAP's API scan, fail on high or medium findings. Attach the report as an artifact. Accepted findings go in `tools/zap/rules.tsv` with a reason.
-- [ ] Verify that the pinned ZAP version reads .NET 10's default OpenAPI 3.1 document. If not, generate 3.0 for the scan.
-- [ ] `container` job: build the Phase 9 `Dockerfile`, Trivy scan (fail on HIGH/CRITICAL, table output to the job summary), push to GHCR (private package) on `main` only.
-- [ ] `.github/dependabot.yml` (nuget, github-actions, docker; weekly, grouped).
+The plan had a job for each check. They became two: `security`, and `container`, which tests the same image it publishes (design §12).
+
+- [x] End-to-end tests run in the `build-and-test` job, against `docker compose up bank_simulator`.
+- [x] `security` job: `dotnet package list --vulnerable --include-transitive` (fail on any) and the gitleaks CLI (secret scan of the history). CodeQL is skipped while the repo is private (see Phase 2 notes) and can be switched on if the repo becomes public or gains Code Security.
+- [x] `container` job:
+  - [x] Build the Phase 9 `Dockerfile` and start it with the simulator.
+  - [x] Trivy scan (fail on HIGH/CRITICAL).
+  - [x] ZAP API scan. Fails on any finding, and if the scan never got past validation.
+  - [x] k6 `smoke` scenario. Fails on a missed threshold.
+  - [x] Results go to the job summary.
+  - [x] Push to GHCR (private package) on `main` only.
+- [x] Verify that the pinned ZAP version reads .NET 10's default OpenAPI 3.1 document. It doesn't read the types correctly, so the API publishes 3.0.
+- [x] `.github/dependabot.yml` (nuget, github-actions, docker, docker-compose; weekly, grouped).
 
 ---
 
