@@ -41,8 +41,8 @@ This document describes what we are building, the decisions behind it, and the a
 | A4 | `amount` is a **positive** integer in minor units (> 0), stored as `int`. | The brief says "integer". Zero-amount card verification is out of scope. `int` covers ~£21m, which is fine for card payments. Use `long` if this changes. |
 | A5 | Card number and CVV are **strings**. | Preserves leading zeros. Lengths are character counts. |
 | A6 | **Rejected** requests create no payment, get no id, and are not stored. | Brief: "No payment could be created". |
-| A7 | If the bank is unavailable (5xx, connection failure, open circuit), the gateway returns **502**. No payment is stored and the merchant may retry with the same idempotency key. | Stored payments may only be `Authorized` or `Declined` per the brief. |
-| A8 | If a bank call **times out**, the outcome is **unknown**. The gateway returns **504** and logs/alerts it. Reconciliation is future work. | The bank simulator has no idempotency or status query, so we can't safely retry or reconcile. |
+| A7 | If the bank **didn't process** the request (503, failed to connect, open circuit), the gateway returns **502**. Nothing was charged, no payment is stored, and the merchant may retry with the same idempotency key. | Stored payments may only be `Authorized` or `Declined` per the brief. |
+| A8 | If a request was sent but **no usable answer came back** (timeout, dropped connection, 5xx other than 503, unreadable success response), the outcome is **unknown**. The gateway returns **504** and logs/alerts it. Reconciliation is future work. | The bank simulator has no idempotency or status query, so we can't safely retry or reconcile. |
 | A9 | The bank's `authorization_code` is stored internally but not returned to merchants. | It's not in the required response fields. It's kept for support and reconciliation. |
 | A10 | There is a single, implicit merchant (no authentication). | Not in the brief. In production, payments and idempotency keys would be scoped per merchant to prevent IDOR (reading another merchant's payment by guessing its id). |
 
@@ -99,8 +99,8 @@ The API follows **Checkout.com's public API conventions** where they don't confl
 | Malformed JSON | `400 Bad Request` (`413` if over 16 KB) | ProblemDetails |
 | Idempotency key reused with a different body | `422` | ProblemDetails, `error_codes: ["idempotency_key_reused"]` |
 | Same key still in flight | `409 Conflict` + `Retry-After` | ProblemDetails |
-| Bank unavailable | `502 Bad Gateway` | ProblemDetails (no payment created) |
-| Bank timeout | `504 Gateway Timeout` | ProblemDetails (outcome unknown) |
+| Bank unavailable, or it refused our request | `502 Bad Gateway` | ProblemDetails (nothing was charged) |
+| No usable answer from the bank | `504 Gateway Timeout` | ProblemDetails (outcome unknown) |
 
 `PaymentResponse`:
 ```json
@@ -213,10 +213,10 @@ sequenceDiagram
         G->>DB: Save(Payment)
         G->>IS: Complete(k, response)
         G-->>M: 201 Created
-      else 5xx / circuit open
+      else unavailable / refused
         G->>IS: Release(k)
         G-->>M: 502
-      else timeout
+      else unknown (timeout, dropped connection)
         G->>IS: Release(k)
         G-->>M: 504 (outcome unknown, alert)
       end
@@ -232,17 +232,26 @@ sequenceDiagram
 - **`ExpiryDate(Month, Year)`** has `IsExpiredAt(DateTimeOffset)`.
 - **`SupportedCurrencies`** is a static allow-list (GBP, USD, EUR). Amount and currency stay as plain fields; a `Money` type adds nothing at this size.
 - **`Payment`** is immutable: `Id, Status, CardLastFour, Expiry, Currency, Amount, AuthorizationCode?, CreatedAt`. It **never holds the PAN or CVV**. PCI DSS forbids storing CVV after authorisation, and we have no reason to store the PAN.
-- **`BankAuthorizationResult`** is a record holding `Outcome` (Authorized / Declined / Unavailable / TimedOut / Rejected) plus `AuthorizationCode?`. Expected outcomes are **values, not exceptions**. Exceptions are kept for bugs.
+- **`BankAuthorizationResult`** is a record holding `Outcome` (Authorized / Declined / Unavailable / Unknown / Rejected) plus `AuthorizationCode?`. Expected outcomes are **values, not exceptions**. Exceptions are kept for bugs.
 
 ### 4.5 Acquiring bank client
 - Typed `HttpClient` (`AddHttpClient<IAcquiringBank, BankSimulatorClient>`). Base URL comes from `BankSimulatorOptions`, validated at startup (`ValidateDataAnnotations().ValidateOnStart()`).
 - Maps the domain to the wire format: `expiry_date` = `MM/yyyy`, snake_case.
-- **A merchant disconnecting doesn't cancel the bank call.** Once a payment is sent, we wait for the outcome and store it. Cancelling could leave a customer charged with no record. The bank timeouts still bound the wait.
-- Response mapping: `200 {authorized:true}` → Authorized. `200 {authorized:false}` → Declined. `5xx` / `HttpRequestException` / `BrokenCircuitException` → Unavailable. `TimeoutRejectedException` → TimedOut. `400` → Rejected. That last one is **our bug**, so it's logged at Error and alerted.
+- **A merchant disconnecting doesn't cancel the bank call.** `IAcquiringBank.AuthorizeAsync` takes no cancellation token, so nobody can wire one up by mistake. Once a payment is sent, we wait for the outcome and store it. Cancelling could leave a customer charged with no record. The bank timeouts still bound the wait.
+- Response mapping. The question each time is **could the card have been charged?**
+
+  | Bank response | Outcome | Merchant gets |
+  |---|---|---|
+  | `2xx` with `authorized: true` / `false` | Authorized / Declined | 201 |
+  | `503`, failed to connect, circuit open, concurrency limit | Unavailable: nothing was charged | 502 |
+  | Timeout, connection dropped after sending, any other `5xx`, unreadable `2xx` | Unknown: may have been charged | 504 |
+  | `400` or any other status | Rejected: **our bug**, logged at Error | 502 |
 - **Resilience** (`Microsoft.Extensions.Http.Resilience`, Polly v8) via `AddStandardResilienceHandler`:
   - **Retries disabled for POST** (`Retry.DisableForUnsafeHttpMethods()`). Payment authorisation isn't idempotent at the bank, and a blind retry could double-charge. Retries belong to the merchant, made safe by our idempotency key.
   - The handler's built-in concurrency limiter throws `RateLimiterRejectedException` under heavy load. It maps to Unavailable (502), since the bank was never called.
-  - Attempt timeout ~5s, total timeout ~10s, circuit breaker on (failure ratio over a sampling window). Polly emits resilience metrics that we alert on.
+  - **Redirects aren't followed.** A redirected POST would send card data to an address we didn't choose.
+  - The timeout is set by `BankSimulator:Timeout` (5s). `HttpClient.Timeout` is set to three times that, because the resilience timeouts stop once the headers arrive and wouldn't catch a body that stalls.
+  - Circuit breaker on (failure ratio over a sampling window). Polly emits resilience metrics that we alert on.
 
 ### 4.6 Concurrency and storage
 - `InMemoryPaymentRepository` uses a `ConcurrentDictionary<Guid, Payment>` (the template's `List<T>` wasn't thread-safe and lookups were O(n)).
@@ -323,7 +332,7 @@ This is asymptotically optimal for the requirements. In practice, the bank's net
 - Level policy:
   - **Information:** business outcomes, including declines and rejections. These are normal, not errors.
   - **Warning:** bank unavailable, circuit open, idempotency conflict or mismatch.
-  - **Error:** bank 400 (our bug), bank timeout (unknown outcome), unhandled exceptions.
+  - **Error:** bank 400 (our bug), unknown bank outcome, unhandled exceptions.
 - Rejections log **error codes only**, never field values.
 
 ### 8.2 Metrics
@@ -348,7 +357,7 @@ Built-in metrics we get for free: `http.server.request.duration` (ASP.NET Core),
 |---|---|
 | Availability: share of `POST /api/payments` responses that aren't 5xx | 99.9% over 30 days |
 | Latency: `POST /api/payments` p99 (gateway including bank) | < 1s |
-| Bank health: share of bank calls that are Unavailable or TimedOut | < 1% |
+| Bank health: share of bank calls that are Unavailable or Unknown | < 1% |
 
 ### 8.5 Alerts
 Alerts are provisioned as Grafana alert rules in `observability/grafana/alerting/`. Each has a severity, a `for` duration (to avoid flapping), a summary, and a `runbook_url` pointing to `docs/runbooks/*.md`.
@@ -357,7 +366,7 @@ Four alerts, each tied to a distinct failure mode. Fewer, well-chosen alerts bea
 
 | Alert | Condition (PromQL sketch) | For | Severity | Why it matters |
 |---|---|---|---|---|
-| **AcquiringBankUnavailable** | bank `outcome=~"unavailable\|timed_out"` rate / total bank rate > 5% | 2m | critical (page) | Merchants can't take payments. Also covers an open circuit breaker, which surfaces as `unavailable`. |
+| **AcquiringBankUnavailable** | bank `outcome=~"unavailable\|unknown"` rate / total bank rate > 5% | 2m | critical (page) | Merchants can't take payments. Also covers an open circuit breaker, which surfaces as `unavailable`. |
 | **GatewayHigh5xxRate** | `http.server.request.duration` count with `status>=500` / total > 1% | 5m | critical | Availability SLO at risk. |
 | **AuthorizationRateDrop** | authorized / (authorized + declined) < 60% | 10m | warning | **Business signal.** A drop in acceptance rate is usually an issuer, acquirer or integration problem, and costs merchants revenue. |
 | **PaymentLatencyHigh** | p99 `POST /api/payments` > 1s | 10m | warning | Latency SLO at risk, often an early sign of bank degradation. |
@@ -494,6 +503,7 @@ Checkout says *"an AI-first mindset ... [is] now fundamental to how we hire and 
 | JSON | snake_case | camelCase (template default) | Matches Checkout's API and the bank's wire format. |
 | Rejected status | 422 (confirmed) | 400 | The brief doesn't say, so we follow Checkout's `request_invalid` style. Separates malformed (400) from invalid (422). |
 | Bank retries | None on POST; timeout + circuit breaker | Standard retry | Avoids double authorisation. Merchants retry safely via idempotency. |
+| Unclear bank failures | 504 "unknown" for anything that could have followed a charge; 502 only when nothing was charged | Treat every 5xx and connection error as unavailable | A merchant told "no payment was made" will retry. If the card was already charged, that's a double charge. |
 | Idempotency placement | Application service (`PaymentProcessor`) | HTTP middleware/filter | Must be atomic with payment creation and aware of domain fingerprinting. Testable without HTTP. |
 | Telemetry | OpenTelemetry → OTLP | Vendor SDK (Datadog) | Vendor-neutral, and reviewers can run it locally. |
 | Local o11y stack | `grafana/otel-lgtm` | Separate collector, Prometheus, Loki, Tempo and Grafana containers | One container, full feature set, much less config to review. |
@@ -515,7 +525,7 @@ Each limitation is a deliberate choice. The README repeats this table for assess
 |---|---|---|
 | In-memory payments and idempotency stores; data is lost on restart and not shared across instances | The brief explicitly allows it; a database adds setup cost for reviewers | Postgres + Redis behind the existing interfaces |
 | No merchant authentication | Not in the brief; it would change the API reviewers test against | Per-merchant API keys or OAuth2; scope reads and idempotency keys per merchant |
-| A bank timeout (504) has an unknown outcome and releases the idempotency key | The simulator has no status query or bank-side idempotency | `Pending` status + reconciliation with the acquirer |
+| An unknown bank outcome (504) can't be resolved, and releases the idempotency key | The simulator has no status query or bank-side idempotency | `Pending` status + reconciliation with the acquirer |
 | Only GBP, USD, EUR | The brief caps validation at 3 currencies | A currency table with per-currency minor-unit rules |
 | No Luhn check | Not in the brief; it would reject the simulator's test cards | Add one alongside BIN/scheme detection |
 | Idempotency fingerprint is a plain SHA-256 (not HMAC) | Held in memory only | HMAC with a managed secret once persisted |

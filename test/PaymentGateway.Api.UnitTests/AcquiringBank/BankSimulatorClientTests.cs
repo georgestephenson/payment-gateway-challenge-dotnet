@@ -57,9 +57,11 @@ public class BankSimulatorClientTests
     }
 
     [Theory]
-    [InlineData(HttpStatusCode.InternalServerError, BankOutcome.Unavailable)]
     [InlineData(HttpStatusCode.ServiceUnavailable, BankOutcome.Unavailable)]
-    [InlineData((HttpStatusCode)599, BankOutcome.Unavailable)]
+    [InlineData(HttpStatusCode.InternalServerError, BankOutcome.Unknown)]
+    [InlineData(HttpStatusCode.GatewayTimeout, BankOutcome.Unknown)]
+    [InlineData((HttpStatusCode)599, BankOutcome.Unknown)]
+    [InlineData(HttpStatusCode.NoContent, BankOutcome.Unknown)]
     [InlineData(HttpStatusCode.BadRequest, BankOutcome.Rejected)]
     [InlineData(HttpStatusCode.NotFound, BankOutcome.Rejected)]
     [InlineData(HttpStatusCode.TemporaryRedirect, BankOutcome.Rejected)]
