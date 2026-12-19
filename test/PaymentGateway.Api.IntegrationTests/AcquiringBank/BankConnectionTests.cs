@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 
@@ -6,7 +5,6 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
 
 using PaymentGateway.Api.AcquiringBank;
 using PaymentGateway.Api.Payments.Domain;
@@ -76,10 +74,11 @@ public class BankConnectionTests
             await context.Response.Body.FlushAsync(context.RequestAborted);
             await WaitForeverAsync(context);
         });
-        var stopwatch = Stopwatch.StartNew();
 
-        Assert.Equal(BankOutcome.Unknown, (await AuthorizeAsync(server.BaseUrl, "00:00:00.200")).Outcome);
-        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(10), $"Took {stopwatch.Elapsed}");
+        var result = await AuthorizeAsync(server.BaseUrl, "00:00:00.200")
+            .WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        Assert.Equal(BankOutcome.Unknown, result.Outcome);
     }
 
     [Fact]
@@ -111,15 +110,16 @@ public class BankConnectionTests
     }
 
     [Theory]
-    [InlineData("", "00:00:05")]
-    [InlineData("not-a-url", "00:00:05")]
-    [InlineData("http://localhost:8080", "00:00:00")]
-    [InlineData("http://localhost:8080", "00:10:00")]
-    public void InvalidSettingsStopTheAppFromStarting(string baseUrl, string timeout)
+    [InlineData("", "00:00:05", "BaseUrl")]
+    [InlineData("not-a-url", "00:00:05", "BaseUrl")]
+    [InlineData("http://localhost:8080", "00:00:00", "Timeout")]
+    [InlineData("http://localhost:8080", "00:10:00", "Timeout")]
+    public void InvalidSettingsStopTheAppFromStarting(string baseUrl, string timeout, string setting)
     {
         using var factory = CreateFactory(baseUrl, timeout);
 
-        Assert.Throws<OptionsValidationException>(() => factory.Services);
+        var exception = Assert.ThrowsAny<Exception>(() => factory.Services);
+        Assert.Contains($"'BankSimulatorOptions' members: '{setting}'", exception.ToString());
     }
 
     private static Task RespondUnavailable(HttpContext context)
