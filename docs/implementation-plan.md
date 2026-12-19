@@ -53,7 +53,7 @@ Ships in the same PR as Phase 1 (see "Git workflow"), so every later phase is ga
 ### Linting (added after Phase 4)
 - [x] `.globalconfig`: style rules that fail the build (unused usings, unused private members, file-scoped namespaces).
 - [x] `tools/lint.sh` and a `lint` CI job: ShellCheck, actionlint and zizmor, with images pinned by digest.
-- [ ] Add hadolint when the `Dockerfile` arrives in Phase 9.
+- [x] Add hadolint when the `Dockerfile` arrives in Phase 9.
 
 ### Exercising the pipeline on the private repo
 - Work on short-lived branches and merge through PRs, so every phase leaves a CI run in the history. That history is evidence for reviewers.
@@ -116,7 +116,7 @@ Ships in the same PR as Phase 1 (see "Git workflow"), so every later phase is ga
 
 ### `README.md` (root): concise but complete, written for the assessors
 
-The k6, ZAP and observability parts are added in Phases 9 and 10, when there is something to describe.
+The k6 and observability parts were added in Phase 9. The ZAP part is added in Phase 10, when there is something to describe.
 
 It replaces the template README. Target: readable in **~10 minutes**, with every section linking to `docs/` for depth rather than repeating it. It must explain **every step of our process: design, planning and implementation**.
 
@@ -132,7 +132,7 @@ It replaces the template README. Target: readable in **~10 minutes**, with every
 - [x] **Assumptions:** the short list from design §2.
 - [x] **Going beyond the brief:** idempotency, observability, CI. What each adds, and why it doesn't bloat the core.
 - [x] **Testing:** the pyramid, `./tools/coverage.sh`, the k6 and ZAP commands, and what each does and doesn't prove.
-- [ ] **Observability:** dashboards, the 4 alerts and runbooks, and how to trigger an alert in 1 minute.
+- [x] **Observability:** dashboards, the 4 alerts and runbooks, and how to trigger an alert in 1 minute.
 - [x] **Known limitations and why:** includes the free-GitHub-plan constraints (design §13).
 - [x] **Three things we'd change next** (for the review conversation), then **"Taking it further"** (below).
 
@@ -160,13 +160,13 @@ It replaces the template README. Target: readable in **~10 minutes**, with every
 
 ## Phase 9 - Observability stack (Should)
 
-- [ ] Multi-stage `Dockerfile` (SDK build → `aspnet:10.0-noble-chiseled`, non-root).
-- [ ] `docker-compose.yml`: add an `api` service (from the Dockerfile) and `lgtm` (`grafana/otel-lgtm`, pinned tag) under `profiles: [observability]`. The `bank_simulator` service is unchanged.
-- [ ] `observability/grafana/dashboards/payment-gateway.json` + provisioning YAML.
-- [ ] `observability/grafana/alerting/rules.yaml` (the 4 alerts in design §8.5), `contact-points.yaml` (webhook/Slack placeholder), notification policy routing by severity.
-- [ ] `docs/runbooks/<alert>.md`, one per alert: meaning, impact, first checks (dashboard panels, log queries), mitigations.
-- [ ] `tools/k6/payments.js` with the `smoke`, `load` and `alert-demo` scenarios (design §9.3), run from the `grafana/k6` container with a pinned tag.
-- [ ] Verify the `otel-lgtm` provisioning mount paths against the image's docs for the pinned version.
+- [x] Multi-stage `Dockerfile` (SDK build → `aspnet:10.0-noble-chiseled`, non-root).
+- [x] `docker-compose.yml`: add an `api` service (from the Dockerfile) and `lgtm` (`grafana/otel-lgtm`, pinned tag) under `profiles: [observability]`. The `bank_simulator` service is unchanged.
+- [x] `observability/grafana/dashboards/payment-gateway.json` + provisioning YAML.
+- [x] `observability/grafana/alerting/rules.yaml` (the 4 alerts in design §8.5), `contact-points.yaml` (webhook/Slack placeholder), notification policy routing by severity.
+- [x] `docs/runbooks/<alert>.md`, one per alert: meaning, impact, first checks (dashboard panels, log queries), mitigations.
+- [x] `tools/k6/payments.js` with the `smoke`, `load` and `alert-demo` scenarios (design §9.3), run from the `grafana/k6` container with a pinned tag.
+- [x] Verify the `otel-lgtm` provisioning mount paths against the image's docs for the pinned version.
 
 **Done when:** `docker compose --profile observability up` → run the k6 `alert-demo` scenario → `AcquiringBankUnavailable` fires within ~3 min → the dashboard exemplar opens the trace → the trace links to its logs.
 

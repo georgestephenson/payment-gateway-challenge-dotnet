@@ -16,9 +16,10 @@ dotnet build                             # warnings are errors (Directory.Build.
 dotnet test                              # all tests; e2e tests need the simulator running
 ./tools/coverage.sh                      # unit + integration; fails below 100% line or branch coverage
 dotnet format --verify-no-changes        # CI fails if this reports changes
-./tools/lint.sh                          # shell scripts and GitHub workflows; needs Docker
+./tools/lint.sh                          # shell scripts, Dockerfile and GitHub workflows; needs Docker
 dotnet run --project src/PaymentGateway.Api
-docker compose --profile observability up -d   # optional: API + Grafana LGTM on :3000
+docker compose --profile observability up -d --build   # optional: API on :5067 + Grafana on :3000
+docker compose run --rm k6               # k6 smoke test against that API; SCENARIO=load or alert-demo for the others
 ```
 
 ## Stack and conventions

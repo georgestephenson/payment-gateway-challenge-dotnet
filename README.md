@@ -100,6 +100,35 @@ The reasoning is in [design §2](docs/design.md#2-assumptions).
 
 The payment flow stays readable because these sit in their own folders.
 
+## Observability
+
+Optional, and needs only Docker. If you ran the API with `dotnet run`, stop it first, because this uses the same port.
+
+```bash
+docker compose --profile observability up -d --build
+```
+
+This starts the API and Grafana, with a [dashboard](http://localhost:3000/d/payment-gateway) and [four alerts](http://localhost:3000/alerting/list) already set up. No login is needed.
+
+| Alert | What it tells you |
+|---|---|
+| AcquiringBankUnavailable | The bank is failing, so merchants can't take payments |
+| GatewayHigh5xxRate | Too many payment requests end in a server error |
+| AuthorizationRateDrop | Nothing is broken, but the bank is declining more than usual |
+| PaymentLatencyHigh | Payments are slow |
+
+Each alert links to a [runbook](docs/runbooks/README.md) with what to check and what to do.
+
+**To see one fire**, send five minutes of traffic in which three payments in ten fail at the bank:
+
+```bash
+SCENARIO=alert-demo docker compose run --rm k6
+```
+
+AcquiringBankUnavailable fires after about two and a half minutes. To investigate it, click a dot on the dashboard's latency panel to open that request's trace, then "Related logs" to see what the gateway logged.
+
+To stop everything: `docker compose --profile observability down`.
+
 ## Testing
 
 | Layer | What it covers | Needs Docker |
@@ -110,8 +139,21 @@ The payment flow stays readable because these sit in their own folders.
 
 ```bash
 ./tools/coverage.sh   # unit and integration tests; fails below 100% line or branch coverage
-./tools/lint.sh       # shell scripts and workflows; needs Docker
+./tools/lint.sh       # shell scripts, Dockerfile and workflows; needs Docker
 ```
+
+### Performance
+
+With the [observability stack](#observability) running, [one k6 script](tools/k6/payments.js) sends the traffic:
+
+```bash
+docker compose run --rm k6                      # smoke test, 30 seconds
+SCENARIO=load docker compose run --rm k6        # up to 100 payments a second, 3 minutes
+```
+
+Each payment is sent three times at once with the same idempotency key. The run fails if that ever creates more than one payment, if any response is unexpected, or if 1% of requests take over a second.
+
+This catches slowdowns and concurrency bugs. It doesn't show what production could handle, because everything runs on one machine with a simulated bank.
 
 Full coverage shows that every branch ran, not that every result was checked. So the important safeguards were also removed on purpose to confirm that a test fails. Two examples:
 

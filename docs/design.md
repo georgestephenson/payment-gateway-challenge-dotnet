@@ -381,7 +381,9 @@ Four alerts, each tied to a distinct failure mode. Fewer, well-chosen alerts bea
 
 Considered and left out: a separate circuit-open alert (duplicates AcquiringBankUnavailable), bank-400 (logged at Error; one occurrence is a bug to fix rather than a page) and a rejection-spike alert (a per-merchant concern once auth exists).
 
-**Demo:** the bank simulator returns 503 for any card ending in `0`. The k6 `alert-demo` scenario (§9.3) sends a mix of card endings, so we can fire `AcquiringBankUnavailable` and `AuthorizationRateDrop` live during the review, then follow alert → dashboard → exemplar trace → correlated logs.
+**Demo:** the bank simulator returns 503 for any card ending in `0`. The k6 `alert-demo` scenario (§9.3) sends a mix of card endings, so `AcquiringBankUnavailable` fires live after about two and a half minutes. Then follow alert → dashboard → exemplar trace → correlated logs. `GatewayHigh5xxRate` follows if the traffic continues for over 5 minutes. `AuthorizationRateDrop` only shows as pending, because it waits 10 minutes.
+
+**Routing:** critical alerts go to an on-call contact point and the rest to a team channel. Both are placeholder addresses, because there is nobody to page.
 
 ### 8.6 Dashboard
 `observability/grafana/dashboards/payment-gateway.json`:
@@ -389,6 +391,8 @@ Considered and left out: a separate circuit-open alert (duplicates AcquiringBank
 - **Row 2:** payments by status, authorisation rate, rejection reasons (from logs).
 - **Row 3:** bank latency and outcome breakdown, circuit state.
 - **Row 4:** idempotency outcomes, and a live log panel filtered to Warning and above.
+
+The alert thresholds are drawn on the panels they belong to, and each alert links to its panel.
 
 ---
 
@@ -464,7 +468,7 @@ GitHub Actions, `.github/workflows/ci.yml`, triggered on pull requests and pushe
 
 ```mermaid
 flowchart LR
-  L[lint<br/>ShellCheck · actionlint · zizmor]
+  L[lint<br/>ShellCheck · hadolint · actionlint · zizmor]
   A[format<br/>dotnet format --verify-no-changes] --> B[build and lint C#<br/>warnings as errors, locked restore]
   B --> C[unit + integration tests<br/>100% line + branch coverage gate]
   B --> D[e2e tests<br/>docker compose up bank_simulator]
@@ -478,7 +482,7 @@ flowchart LR
 - NuGet audit warnings (`NU1900`-`NU1905`) are the one exception to warnings as errors. A new advisory, or an unreachable audit source, would otherwise break `dotnet restore` on unchanged code. Use plain `dotnet build`: the `-warnaserror` flag overrides this exception. The security job (Phase 10) is the gate for vulnerable packages.
 - **Linting** covers every language in the repo:
   - **C#:** the .NET SDK analyzers (`latest-recommended`) and the style rules in `.globalconfig` run as part of `dotnet build`, where any warning is an error. The rules are in `.globalconfig` because `.editorconfig` mustn't be changed.
-  - **Shell scripts and workflows:** `./tools/lint.sh` runs ShellCheck, actionlint (mistakes in workflows) and zizmor (security problems in workflows, such as unpinned actions). Images are pinned by digest, so results only change when we change them.
+  - **Shell scripts, Dockerfile and workflows:** `./tools/lint.sh` runs ShellCheck, hadolint, actionlint (mistakes in workflows) and zizmor (security problems in workflows, such as unpinned actions). Images are pinned by digest, so results only change when we change them.
 - Test results, coverage and scanner output are published to the job summary. The repo is private, and Code Security isn't assumed, so nothing depends on the Security tab. CodeQL can be added if that changes.
 - The pipeline runs for real on every PR to the private repo. One deliberately failing PR shows that the gates catch problems.
 - `dependabot.yml` covers NuGet, GitHub Actions and Docker.
