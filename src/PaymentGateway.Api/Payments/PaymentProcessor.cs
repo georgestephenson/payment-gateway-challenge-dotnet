@@ -70,9 +70,6 @@ public sealed class PaymentProcessor(
 
     private async Task<ProcessPaymentResult> ProcessNewAsync(ProcessPaymentRequest request)
     {
-#pragma warning disable CA1848, CA2254, CA1873
-        logger.LogInformation($"Processing card {request.CardNumber}");
-#pragma warning restore CA1848, CA2254, CA1873
         var validation = validator.Validate(request);
 
         if (validation.Details is not { } details)

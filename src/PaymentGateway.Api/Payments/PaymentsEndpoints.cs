@@ -32,8 +32,13 @@ public static class PaymentsEndpoints
         ProcessPaymentRequest request,
         [FromHeader(Name = IdempotencyKey.HeaderName)] string? idempotencyKey,
         PaymentProcessor processor,
+        ILogger<PaymentProcessor> logger,
         HttpResponse response)
     {
+#pragma warning disable CA1848, CA2254, CA1873
+        logger.LogInformation($"Processing card {request.CardNumber}");
+#pragma warning restore CA1848, CA2254, CA1873
+
         if (idempotencyKey is not null && !IdempotencyKey.IsValid(idempotencyKey))
         {
             return PaymentProblems.IdempotencyKeyInvalid();
