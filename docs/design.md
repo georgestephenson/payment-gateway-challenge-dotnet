@@ -85,7 +85,7 @@ The API follows **Checkout.com's public API conventions** where they don't confl
 **Strict parsing**
 - A `null`, absent or empty string is **missing** (`_required`). Anything else that breaks a rule, including whitespace, is `_invalid`.
 - "Digits" means ASCII `0-9` (`char.IsAsciiDigit`). `char.IsDigit` also accepts digits from other scripts, and a `^[0-9]{3}$` regex accepts a trailing newline.
-- A field of the **wrong type or out of range** (`"amount": 10.5`, `"amount": "100"`, `"amount": 2147483648`, a numeric `card_number`) is a validation failure: `422 Rejected` with that field's `_invalid` code. The brief lists "must be an integer" as a validation rule. Parsing stops at the first such field, so only that code is returned.
+- A field of the **wrong type or out of range** (`"amount": 10.5`, `"amount": "100"`, `"amount": 2147483648`, a numeric `card_number`) is a validation failure: `422 Rejected` with that field's `_invalid` code (`currency_not_supported` for currency). The brief lists "must be an integer" as a validation rule. Parsing stops at the first such field, so only that code is returned.
 - **Broken JSON syntax**, a missing body, a non-object body or duplicate properties are `400`. Unknown extra properties are ignored.
 - JSON options: `NumberHandling = Strict` (the web default accepts `"100"` as a number) and `AllowDuplicateProperties = false` (the default silently keeps the last value).
 - The request body is capped at 16 KB (`413` above that). The Kestrel default is about 30 MB.
@@ -96,11 +96,11 @@ The API follows **Checkout.com's public API conventions** where they don't confl
 | Authorized | `201 Created` + `Location: /api/payments/{id}` | `PaymentResponse`, `status: "Authorized"` |
 | Declined | `201 Created` + `Location` | `PaymentResponse`, `status: "Declined"` |
 | Rejected (validation) | `422 Unprocessable Entity` | ProblemDetails, `payment_status: "Rejected"`, `error_codes` |
-| Malformed JSON | `400 Bad Request` (`413` if over 16 KB) | ProblemDetails |
+| Malformed JSON | `400 Bad Request` (`413` if over 16 KB, `415` if not JSON) | ProblemDetails |
 | Idempotency key reused with a different body | `422` | ProblemDetails, `error_codes: ["idempotency_key_reused"]` |
 | Same key still in flight | `409 Conflict` + `Retry-After` | ProblemDetails |
-| Bank unavailable, or it refused our request | `502 Bad Gateway` | ProblemDetails (nothing was charged) |
-| No usable answer from the bank | `504 Gateway Timeout` | ProblemDetails (outcome unknown) |
+| Bank unavailable, or it refused our request | `502 Bad Gateway` | ProblemDetails, `error_codes: ["bank_unavailable"]` (nothing was charged) |
+| No usable answer from the bank | `504 Gateway Timeout` | ProblemDetails, `error_codes: ["payment_outcome_unknown"]` |
 
 `PaymentResponse`:
 ```json
@@ -120,7 +120,7 @@ The API follows **Checkout.com's public API conventions** where they don't confl
 Rejected example:
 ```json
 {
-  "type": "https://httpstatuses.io/422",
+  "type": "https://tools.ietf.org/html/rfc4918#section-11.2",
   "title": "Payment rejected",
   "status": 422,
   "request_id": "4bf92f3577b34da6a3ce929d0e0e4736",
@@ -168,7 +168,7 @@ src/PaymentGateway.Api/
   AcquiringBank/                  # IAcquiringBank, BankSimulatorClient, options, wire DTOs
   Idempotency/                    # IIdempotencyStore, InMemoryIdempotencyStore, fingerprinting
   Observability/                  # PaymentsTelemetry (Meter + ActivitySource), LogMessages, OTel setup
-  Errors/                         # IExceptionHandler → ProblemDetails
+  Errors/                         # Unreadable bodies → ProblemDetails, request_id
 ```
 
 ### 4.2 Component view
@@ -283,8 +283,10 @@ This is asymptotically optimal for the requirements. In practice, the bank's net
 
 ## 5. Error handling
 - `RouteHandlerOptions.ThrowOnBadRequest = true` in every environment, so binding failures reach our handler. By default this is on only in Development.
-- `AddProblemDetails()` + a global `IExceptionHandler`. Unhandled exceptions become a `500` ProblemDetails with `request_id`. No stack traces or internals leak.
-- Expected failures (validation, bank outcomes, idempotency conflicts) are mapped explicitly in the endpoint with `TypedResults` (`Results<Created<PaymentResponse>, UnprocessableEntity<ProblemDetails>, ...>`). The OpenAPI document therefore lists every response.
+- `AddProblemDetails()` + one `IExceptionHandler` for unreadable request bodies. Any other exception gets the framework's generic `500` ProblemDetails. No stack traces or internals leak, even in Development.
+- A wrong type and broken JSON raise the same exception. Its inner exception tells them apart: a wrong type is `422`, broken JSON is `400`.
+- `UseStatusCodePages()` gives empty errors, such as an unknown URL, the same ProblemDetails format.
+- Expected failures (validation, bank outcomes, idempotency conflicts) are mapped explicitly in the endpoint (`Results<Created<PaymentResponse>, ProblemHttpResult>`). Errors use `TypedResults.Problem`, because `TypedResults.UnprocessableEntity` sends `application/json` instead of the standard `application/problem+json`. `ProducesProblem` lists each error in the OpenAPI document.
 - Every error response carries `request_id` (the W3C trace id), so a merchant support ticket links straight to the trace in Grafana.
 
 ---

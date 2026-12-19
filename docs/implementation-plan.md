@@ -88,13 +88,13 @@ Ships in the same PR as Phase 1 (see "Git workflow"), so every later phase is ga
 
 ## Phase 5 - Endpoints, processing, persistence, errors (Must)
 
-- [ ] `IPaymentRepository` + `InMemoryPaymentRepository` (`ConcurrentDictionary`).
-- [ ] `PaymentProcessor`: validate → bank → persist → result (idempotency is added in Phase 6).
-- [ ] `PaymentsEndpoints`: `MapGroup("/api/payments")`, POST/GET with `TypedResults`, `Location` header, ProblemDetails mapping (422/400/404/502/504).
-- [ ] `AddProblemDetails` + `IExceptionHandler`, `request_id` on all problem responses.
-- [ ] Strict JSON options, wrong-type-to-422 mapping and the 16 KB body cap (design §3.1).
-- [ ] Create the `EndToEndTests` project: authorised, declined and bank-unavailable payments against the real simulator.
-- [ ] Integration tests (WebApplicationFactory + fake bank) covering every row of the response tables in design §3, plus the JSON body and payment id edge cases in §9.2.
+- [x] `IPaymentRepository` + `InMemoryPaymentRepository` (`ConcurrentDictionary`).
+- [x] `PaymentProcessor`: validate → bank → persist → result (idempotency is added in Phase 6).
+- [x] `PaymentsEndpoints`: `MapGroup("/api/payments")`, POST/GET with `TypedResults`, `Location` header, ProblemDetails mapping (422/400/404/502/504).
+- [x] `AddProblemDetails` + `IExceptionHandler`, `request_id` on all problem responses.
+- [x] Strict JSON options, wrong-type-to-422 mapping and the 16 KB body cap (design §3.1).
+- [x] Create the `EndToEndTests` project: authorised, declined and bank-unavailable payments against the real simulator.
+- [x] Integration tests (WebApplicationFactory + fake bank) covering every row of the response tables in design §3, plus the JSON body and payment id edge cases in §9.2.
 
 ## Phase 6 - Idempotency (Must)
 
