@@ -50,6 +50,19 @@ public class StartupTests
         Assert.Equal(expected, response.Headers.Contains("Strict-Transport-Security"));
     }
 
+    [Theory]
+    [InlineData("/health/live")]
+    [InlineData("/unknown")]
+    public async Task BrowsersAreToldNotToGuessTheContentType(string path)
+    {
+        using var factory = CreateFactory(Environments.Production);
+        using var client = CreateHttpsClient(factory);
+
+        using var response = await client.GetAsync(path, TestContext.Current.CancellationToken);
+
+        Assert.Equal(["nosniff"], response.Headers.GetValues("X-Content-Type-Options"));
+    }
+
     [Fact]
     public async Task HttpIsRedirectedToHttpsInProduction()
     {
