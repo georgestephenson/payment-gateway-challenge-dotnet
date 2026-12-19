@@ -1,0 +1,150 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+
+using PaymentGateway.Api.AcquiringBank;
+using PaymentGateway.Api.Payments.Domain;
+
+namespace PaymentGateway.Api.IntegrationTests.AcquiringBank;
+
+/// <summary>Runs the configured client, with its timeouts and circuit breaker, against a real HTTP server.</summary>
+public class BankConnectionTests
+{
+    [Fact]
+    public async Task AuthorizedPaymentReturnsTheBanksCode()
+    {
+        await using var server = await BankServer.StartAsync(
+            context => context.Response.WriteAsync("""{"authorized":true,"authorization_code":"abc"}"""));
+
+        Assert.Equal(new BankAuthorizationResult(BankOutcome.Authorized, "abc"), await AuthorizeAsync(server.BaseUrl));
+    }
+
+    [Fact]
+    public async Task FailedRequestIsNeverRetried()
+    {
+        await using var server = await BankServer.StartAsync(RespondUnavailable);
+
+        Assert.Equal(BankOutcome.Unavailable, (await AuthorizeAsync(server.BaseUrl)).Outcome);
+        Assert.Equal(1, server.RequestCount);
+    }
+
+    [Fact]
+    public async Task RefusedConnectionIsUnavailable()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+
+        Assert.Equal(BankOutcome.Unavailable, (await AuthorizeAsync($"http://127.0.0.1:{port}")).Outcome);
+    }
+
+    [Fact]
+    public async Task DroppedConnectionIsUnknown()
+    {
+        await using var server = await BankServer.StartAsync(context =>
+        {
+            context.Abort();
+            return Task.CompletedTask;
+        });
+
+        Assert.Equal(BankOutcome.Unknown, (await AuthorizeAsync(server.BaseUrl)).Outcome);
+        Assert.Equal(1, server.RequestCount);
+    }
+
+    [Fact]
+    public async Task SlowResponseTimesOutAsUnknown()
+    {
+        await using var server = await BankServer.StartAsync(WaitForeverAsync);
+
+        Assert.Equal(BankOutcome.Unknown, (await AuthorizeAsync(server.BaseUrl, "00:00:00.200")).Outcome);
+        Assert.Equal(1, server.RequestCount);
+    }
+
+    [Fact]
+    public async Task ResponseThatStallsAfterItsHeadersTimesOutAsUnknown()
+    {
+        await using var server = await BankServer.StartAsync(async context =>
+        {
+            await context.Response.WriteAsync("{", context.RequestAborted);
+            await context.Response.Body.FlushAsync(context.RequestAborted);
+            await WaitForeverAsync(context);
+        });
+        var stopwatch = Stopwatch.StartNew();
+
+        Assert.Equal(BankOutcome.Unknown, (await AuthorizeAsync(server.BaseUrl, "00:00:00.200")).Outcome);
+        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(10), $"Took {stopwatch.Elapsed}");
+    }
+
+    [Fact]
+    public async Task RedirectIsNotFollowed()
+    {
+        await using var server = await BankServer.StartAsync(context =>
+        {
+            context.Response.Redirect("/elsewhere", permanent: false, preserveMethod: true);
+            return Task.CompletedTask;
+        });
+
+        Assert.Equal(BankOutcome.Rejected, (await AuthorizeAsync(server.BaseUrl)).Outcome);
+        Assert.Equal(1, server.RequestCount);
+    }
+
+    [Fact]
+    public async Task RepeatedFailuresOpenTheCircuit()
+    {
+        await using var server = await BankServer.StartAsync(RespondUnavailable);
+        await using var factory = CreateFactory(server.BaseUrl);
+        var bank = factory.Services.GetRequiredService<IAcquiringBank>();
+
+        for (var i = 0; i < 150; i++)
+        {
+            Assert.Equal(BankOutcome.Unavailable, (await bank.AuthorizeAsync(CreateDetails())).Outcome);
+        }
+
+        Assert.Equal(100, server.RequestCount);
+    }
+
+    [Theory]
+    [InlineData("", "00:00:05")]
+    [InlineData("not-a-url", "00:00:05")]
+    [InlineData("http://localhost:8080", "00:00:00")]
+    [InlineData("http://localhost:8080", "00:10:00")]
+    public void InvalidSettingsStopTheAppFromStarting(string baseUrl, string timeout)
+    {
+        using var factory = CreateFactory(baseUrl, timeout);
+
+        Assert.Throws<OptionsValidationException>(() => factory.Services);
+    }
+
+    private static Task RespondUnavailable(HttpContext context)
+    {
+        context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+        return Task.CompletedTask;
+    }
+
+    private static Task WaitForeverAsync(HttpContext context) =>
+        Task.Delay(Timeout.InfiniteTimeSpan, context.RequestAborted);
+
+    private static async Task<BankAuthorizationResult> AuthorizeAsync(string baseUrl, string timeout = "00:00:05")
+    {
+        await using var factory = CreateFactory(baseUrl, timeout);
+        return await factory.Services.GetRequiredService<IAcquiringBank>().AuthorizeAsync(CreateDetails());
+    }
+
+    private static WebApplicationFactory<Program> CreateFactory(string baseUrl, string timeout = "00:00:05") =>
+        new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder
+            .UseSetting("BankSimulator:BaseUrl", baseUrl)
+            .UseSetting("BankSimulator:Timeout", timeout));
+
+    private static PaymentDetails CreateDetails()
+    {
+        Assert.True(CardNumber.TryCreate("2222405343248877", out var cardNumber));
+        return new PaymentDetails(cardNumber, new ExpiryDate(4, 2027), "GBP", 1050, "123");
+    }
+}
