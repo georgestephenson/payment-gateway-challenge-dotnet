@@ -27,17 +27,18 @@ Deliberately **not** built (beyond the brief and not a recruiter priority): merc
 
 ## Phase 1 - Foundations & template fixes (Must)
 
-- [ ] Add `global.json` pinning the .NET 10 SDK (`10.0.1xx`, `rollForward: latestFeature`).
-- [ ] Retarget both projects to `net10.0`. Migrate `PaymentGateway.sln` → `PaymentGateway.slnx` (`dotnet sln migrate`).
-- [ ] `Directory.Build.props`: `Nullable=enable`, `ImplicitUsings`, `TreatWarningsAsErrors`, `AnalysisLevel=latest-recommended`, `EnforceCodeStyleInBuild`.
-- [ ] `Directory.Packages.props` (central package management) + `RestorePackagesWithLockFile`.
-- [ ] Replace Swashbuckle with `Microsoft.AspNetCore.OpenApi` + `Scalar.AspNetCore` (dev only).
-- [ ] Split tests into `UnitTests`, `IntegrationTests`, `EndToEndTests`. Upgrade to xUnit v3 + `Microsoft.AspNetCore.Mvc.Testing` 10.x (the template had a mismatched 6.0.24).
-- [ ] Run tests on Microsoft.Testing.Platform (`"test": { "runner": "Microsoft.Testing.Platform" }` in `global.json`). xUnit v3 4.x no longer runs through the old VSTest path on the .NET 10 SDK.
-- [ ] `tools/coverage.sh`: the 100% line and branch gate from design §9.1, with ReportGenerator pinned in the local tool manifest.
-- [ ] Add `public partial class Program;` for `WebApplicationFactory<Program>`.
-- [ ] Remove the template's code that gets replaced: `PostPaymentRequest` (int last four / int CVV), duplicate `Get`/`PostPaymentResponse` models, the `List<T>` repository, the namespace/folder mismatch on `PaymentStatus`, and the GET endpoint that returned `200 null` instead of 404.
-- [ ] Respect `.editorconfig` (CRLF for `.cs`, don't modify the file) and leave `imposters/` untouched.
+- [x] Add `global.json` pinning the .NET 10 SDK (`10.0.1xx`, `rollForward: latestFeature`).
+- [x] Retarget the projects to `net10.0`. Migrate `PaymentGateway.sln` → `PaymentGateway.slnx` (`dotnet sln migrate`).
+- [x] `Directory.Build.props`: `Nullable=enable`, `ImplicitUsings`, `TreatWarningsAsErrors`, `AnalysisLevel=latest-recommended`, `EnforceCodeStyleInBuild`.
+- [x] `Directory.Packages.props` (central package management) + `RestorePackagesWithLockFile`.
+- [x] Replace Swashbuckle with `Microsoft.AspNetCore.OpenApi` + `Scalar.AspNetCore` (dev only).
+- [x] Replace the template's test project with `IntegrationTests`. `UnitTests` arrives in Phase 3 and `EndToEndTests` in Phase 5, when there's something to test (an empty test project fails the run). Upgrade to xUnit v3 + `Microsoft.AspNetCore.Mvc.Testing` 10.x (the template had a mismatched 6.0.24).
+- [x] Run tests on Microsoft.Testing.Platform (`"test": { "runner": "Microsoft.Testing.Platform" }` in `global.json`). xUnit v3 4.x no longer runs through the old VSTest path on the .NET 10 SDK.
+- [x] `tools/coverage.sh`: the 100% line and branch gate from design §9.1, with ReportGenerator pinned in the local tool manifest.
+- [x] Health checks `/health/live` and `/health/ready` (brought forward from Phase 5, so the app has something to test). HSTS and HTTPS redirection outside development.
+- [x] `.gitattributes`, so `.cs` files get the CRLF endings `.editorconfig` requires on every platform.
+- [x] Remove the template's code that gets replaced: `PostPaymentRequest` (int last four / int CVV), duplicate `Get`/`PostPaymentResponse` models, the `List<T>` repository, the namespace/folder mismatch on `PaymentStatus`, and the GET endpoint that returned `200 null` instead of 404.
+- [x] Respect `.editorconfig` (CRLF for `.cs`, don't modify the file) and leave `imposters/` untouched.
 
 **Done when:** `dotnet build -warnaserror`, `dotnet test` and `./tools/coverage.sh` pass on a clean clone. **Every later phase also ends at 100% line and branch coverage.**
 
@@ -61,6 +62,7 @@ Ships in the same PR as Phase 1 (see "Git workflow"), so every later phase is ga
 
 ## Phase 3 - Domain + validation (Must, test-first)
 
+- [ ] Create the `UnitTests` project.
 - [ ] `PaymentStatus` (Authorized, Declined, Rejected) serialised as strings.
 - [ ] `CardNumber` value object (masked `ToString`, `LastFour`, `Reveal()`), `ExpiryDate`, `SupportedCurrencies` allow-list.
 - [ ] `Payment` (immutable, no PAN/CVV).
@@ -86,7 +88,7 @@ Ships in the same PR as Phase 1 (see "Git workflow"), so every later phase is ga
 - [ ] `PaymentsEndpoints`: `MapGroup("/api/payments")`, POST/GET with `TypedResults`, `Location` header, ProblemDetails mapping (422/400/404/502/504).
 - [ ] `AddProblemDetails` + `IExceptionHandler`, `request_id` on all problem responses.
 - [ ] Strict JSON options, wrong-type-to-422 mapping and the 16 KB body cap (design §3.1).
-- [ ] Health checks `/health/live`, `/health/ready`.
+- [ ] Create the `EndToEndTests` project: authorised, declined and bank-unavailable payments against the real simulator.
 - [ ] Integration tests (WebApplicationFactory + fake bank) covering every row of the response tables in design §3, plus the JSON body and payment id edge cases in §9.2.
 
 ## Phase 6 - Idempotency (Must)

@@ -396,6 +396,8 @@ Notes:
 
 - It runs the unit and integration suites, merges their results and writes an HTML report to `artifacts/coverage`. No Docker needed. CI runs the same script.
 - Tooling: `coverlet.MTP` in **OpenCover** format, merged and gated by ReportGenerator. Cobertura is the more common format, but it only records "1 of 2 branches", so merging two suites that each cover a different half under-reports.
+- Settings live in `test/testconfig.json`, shared by every test project. They replace coverlet's defaults, which skip compiler-generated code and so **hide every lambda**: an untested endpoint lambda still scored 100%.
+- Endpoint handlers are **named methods, not inline lambdas**. A one-line lambda shares its line with the `MapPost` call, so line coverage can't tell that it never ran.
 - End-to-end tests don't count towards the number, so coverage never depends on the simulator.
 - **No `[ExcludeFromCodeCoverage]`** on our code. Only generated code (`obj/`) is excluded. A branch that can't be tested gets simplified or removed.
 - 100% proves that every branch *ran*, not that its result was *checked*. The edge cases below cover that gap.

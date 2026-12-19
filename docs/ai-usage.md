@@ -1,0 +1,8 @@
+# AI usage
+
+How AI was used to build this project, and how its output was checked. Updated as each phase lands.
+
+| Phase | What AI did (Claude Code) | What the human decided | Problems caught by checks |
+|---|---|---|---|
+| Planning | Researched Checkout's public API conventions; drafted the design, plan and `AGENTS.md` | Priorities and scope, Minimal APIs, following Checkout's style where the brief is silent, 100% coverage, no AI reviewer in CI | Prototypes showed .NET accepting `"100"` as a number, silent duplicate JSON fields, and idempotency keys that would never have been evicted |
+| 1. Foundations | Wrote the build setup, health checks, tests and coverage script | PR review (pending) | Adding untested code on purpose showed the coverage gate passing when it should fail, because lambdas were invisible to it. Fixed before commit. |
