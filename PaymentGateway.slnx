@@ -4,5 +4,6 @@
   </Folder>
   <Folder Name="/test/">
     <Project Path="test/PaymentGateway.Api.IntegrationTests/PaymentGateway.Api.IntegrationTests.csproj" />
+    <Project Path="test/PaymentGateway.Api.UnitTests/PaymentGateway.Api.UnitTests.csproj" />
   </Folder>
 </Solution>
