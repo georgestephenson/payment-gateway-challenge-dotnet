@@ -22,7 +22,7 @@ docker compose --profile observability up -d   # optional: API + Grafana LGTM on
 
 ## Stack and conventions
 - .NET 10 (LTS), C# latest, nullable enabled, **warnings are errors**.
-- **Minimal APIs** with `TypedResults` and route groups. No controllers.
+- **Minimal APIs** with `TypedResults` and route groups. No controllers. Handlers are named methods, not inline lambdas (design §9.1).
 - JSON is **snake_case**. Enums are serialised as strings.
 - Errors are RFC 9457 ProblemDetails. Validation failures are **422** with `error_type: "request_invalid"`, `error_codes` and `payment_status: "Rejected"`.
 - Code is organised **by feature** (`Payments/`, `AcquiringBank/`, `Idempotency/`, `Observability/`) in one API project. Don't add projects or layers.

@@ -1,29 +1,29 @@
-using PaymentGateway.Api.Services;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+
+using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container.
-
-builder.Services.AddControllers();
-// Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
-builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen();
-
-builder.Services.AddSingleton<PaymentsRepository>();
+builder.Services.AddOpenApi();
+builder.Services.AddHealthChecks();
 
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
 {
-    app.UseSwagger();
-    app.UseSwaggerUI();
+    app.MapOpenApi();
+    app.MapScalarApiReference();
+}
+else
+{
+    app.UseHsts();
+    app.UseHttpsRedirection();
 }
 
-app.UseHttpsRedirection();
+// Liveness runs no checks: it only proves the process can answer requests.
+app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
 
-app.UseAuthorization();
-
-app.MapControllers();
+// Readiness doesn't check the bank, because a bank outage shouldn't take every instance out of rotation.
+app.MapHealthChecks("/health/ready");
 
 app.Run();

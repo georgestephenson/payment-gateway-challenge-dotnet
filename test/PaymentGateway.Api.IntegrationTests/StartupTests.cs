@@ -1,0 +1,78 @@
+using System.Net;
+
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Hosting;
+
+namespace PaymentGateway.Api.IntegrationTests;
+
+public class StartupTests
+{
+    [Theory]
+    [InlineData("/health/live")]
+    [InlineData("/health/ready")]
+    public async Task HealthEndpointsReportHealthy(string path)
+    {
+        using var factory = CreateFactory(Environments.Production);
+        using var client = CreateHttpsClient(factory);
+
+        using var response = await client.GetAsync(path, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("Healthy", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData("Development", HttpStatusCode.OK)]
+    [InlineData("Production", HttpStatusCode.NotFound)]
+    public async Task ApiDocumentationIsOnlyServedInDevelopment(string environment, HttpStatusCode expected)
+    {
+        using var factory = CreateFactory(environment);
+        using var client = CreateHttpsClient(factory);
+
+        using var document = await client.GetAsync("/openapi/v1.json", TestContext.Current.CancellationToken);
+        using var ui = await client.GetAsync("/scalar/", TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, document.StatusCode);
+        Assert.Equal(expected, ui.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("Development", false)]
+    [InlineData("Production", true)]
+    public async Task HstsIsOnlySentOutsideDevelopment(string environment, bool expected)
+    {
+        using var factory = CreateFactory(environment);
+        using var client = CreateHttpsClient(factory);
+
+        using var response = await client.GetAsync("/health/live", TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, response.Headers.Contains("Strict-Transport-Security"));
+    }
+
+    [Fact]
+    public async Task HttpIsRedirectedToHttpsInProduction()
+    {
+        using var factory = CreateFactory(Environments.Production);
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            BaseAddress = new Uri("http://gateway.example")
+        });
+
+        using var response = await client.GetAsync("/health/live", TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.TemporaryRedirect, response.StatusCode);
+        Assert.Equal(new Uri("https://gateway.example/health/live"), response.Headers.Location);
+    }
+
+    private static WebApplicationFactory<Program> CreateFactory(string environment) =>
+        new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder
+            .UseEnvironment(environment)
+            .UseSetting("https_port", "443"));
+
+    // HSTS is never sent to localhost, so the tests use a realistic host name.
+    private static HttpClient CreateHttpsClient(WebApplicationFactory<Program> factory) =>
+        factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://gateway.example") });
+}
