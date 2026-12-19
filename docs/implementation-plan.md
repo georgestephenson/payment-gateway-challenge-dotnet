@@ -74,12 +74,12 @@ Ships in the same PR as Phase 1 (see "Git workflow"), so every later phase is ga
 
 ## Phase 4 - Acquiring bank client (Must)
 
-- [ ] `IAcquiringBank.AuthorizeAsync(BankAuthorizationRequest, CancellationToken)` → `BankAuthorizationResult`.
-- [ ] `BankSimulatorClient` (typed HttpClient), `BankSimulatorOptions` (validated on start, `appsettings` → `http://localhost:8080`).
-- [ ] Wire mapping (`expiry_date` = `MM/yyyy`). Response mapping per design §4.5.
-- [ ] `AddStandardResilienceHandler` with POST retries disabled, attempt/total timeouts and a circuit breaker.
-- [ ] Unit tests with a stub `HttpMessageHandler`: 200 auth, 200 decline, 503, 400, connection refused, timeout, plus the bank edge cases in design §9.2.
-- [ ] The bank call doesn't use the request's cancellation token, so a merchant disconnecting can't lose a payment.
+- [x] `IAcquiringBank.AuthorizeAsync(PaymentDetails)` → `BankAuthorizationResult`.
+- [x] `BankSimulatorClient` (typed HttpClient), `BankSimulatorOptions` (validated on start, `appsettings` → `http://localhost:8080`).
+- [x] Wire mapping (`expiry_date` = `MM/yyyy`). Response mapping per design §4.5.
+- [x] `AddStandardResilienceHandler` with POST retries disabled, attempt/total timeouts and a circuit breaker.
+- [x] Unit tests with a stub `HttpMessageHandler`: 200 auth, 200 decline, 503, 400, connection refused, timeout, plus the bank edge cases in design §9.2.
+- [x] The bank call doesn't use the request's cancellation token, so a merchant disconnecting can't lose a payment.
 
 ## Phase 5 - Endpoints, processing, persistence, errors (Must)
 
