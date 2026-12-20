@@ -1,7 +1,5 @@
 using Microsoft.AspNetCore.Http.HttpResults;
 
-using PaymentGateway.Api.Payments.Domain;
-
 namespace PaymentGateway.Api.Payments;
 
 /// <summary>Builds error responses in Checkout.com's style: an <c>error_type</c> and a list of <c>error_codes</c>.</summary>
@@ -18,7 +16,7 @@ public static class PaymentProblems
             {
                 ["error_type"] = RequestInvalid,
                 ["error_codes"] = errorCodes,
-                ["payment_status"] = PaymentStatus.Rejected
+                ["payment_status"] = "Rejected"
             });
 
     public static ProblemHttpResult IdempotencyKeyInvalid() =>

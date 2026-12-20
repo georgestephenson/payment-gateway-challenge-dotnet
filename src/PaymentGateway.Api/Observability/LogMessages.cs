@@ -3,7 +3,7 @@ using PaymentGateway.Api.Payments.Domain;
 namespace PaymentGateway.Api.Observability;
 
 /// <summary>
-/// Every log message the gateway writes. Each request logs exactly one of these. None of them accepts a card number,
+/// Every log message the gateway writes. Each payment attempt logs exactly one of these. None of them accepts a card number,
 /// a CVV or a whole request, so card data can't be logged by mistake.
 /// </summary>
 internal static partial class LogMessages
