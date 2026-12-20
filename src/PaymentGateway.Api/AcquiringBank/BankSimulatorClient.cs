@@ -26,12 +26,16 @@ public sealed class BankSimulatorClient(HttpClient httpClient) : IAcquiringBank
             {
                 HttpStatusCode.ServiceUnavailable => new(BankOutcome.Unavailable),
 
-                // Any other server error could have happened after the card was charged.
-                >= HttpStatusCode.InternalServerError => new(BankOutcome.Unknown),
+                // A redirect or any other server error could have happened after the card was charged.
+                < HttpStatusCode.BadRequest or >= HttpStatusCode.InternalServerError => new(BankOutcome.Unknown),
                 _ => new(BankOutcome.Rejected)
             };
         }
         catch (HttpRequestException exception) when (FailedToConnect(exception))
+        {
+            return new(BankOutcome.Unavailable);
+        }
+        catch (OperationCanceledException exception) when (TimedOutConnecting(exception))
         {
             return new(BankOutcome.Unavailable);
         }
@@ -63,8 +67,9 @@ public sealed class BankSimulatorClient(HttpClient httpClient) : IAcquiringBank
                 null => new(BankOutcome.Unknown)
             };
         }
-        catch (JsonException)
+        catch (Exception exception) when (exception is JsonException or InvalidOperationException)
         {
+            // InvalidOperationException means the response names a charset that doesn't exist.
             return new(BankOutcome.Unknown);
         }
     }
@@ -74,4 +79,8 @@ public sealed class BankSimulatorClient(HttpClient httpClient) : IAcquiringBank
             is HttpRequestError.ConnectionError
             or HttpRequestError.NameResolutionError
             or HttpRequestError.SecureConnectionError;
+
+    // HttpClient.Timeout also wraps a TimeoutException, but that one has an inner exception of its own.
+    internal static bool TimedOutConnecting(Exception? exception) =>
+        exception is OperationCanceledException { InnerException: TimeoutException { InnerException: null } };
 }
