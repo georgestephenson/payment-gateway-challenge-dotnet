@@ -86,7 +86,7 @@ The API follows **Checkout.com's public API conventions** where they don't confl
 - A `null`, absent or empty string is **missing** (`_required`). Anything else that breaks a rule, including whitespace, is `_invalid`.
 - "Digits" means ASCII `0-9` (`char.IsAsciiDigit`). `char.IsDigit` also accepts digits from other scripts, and a `^[0-9]{3}$` regex accepts a trailing newline.
 - A field of the **wrong type or out of range** (`"amount": 10.5`, `"amount": "100"`, `"amount": 2147483648`, a numeric `card_number`) is a validation failure: `422 Rejected` with that field's `_invalid` code (`currency_not_supported` for currency). The brief lists "must be an integer" as a validation rule. Parsing stops at the first such field, so only that code is returned.
-- **Broken JSON syntax**, a missing body, a non-object body or duplicate properties are `400`. Unknown extra properties are ignored.
+- **Broken JSON syntax**, a missing body, a non-object body, duplicate properties or a property name that can't be decoded are `400`. Unknown extra properties are ignored.
 - JSON options: `NumberHandling = Strict` (the web default accepts `"100"` as a number) and `AllowDuplicateProperties = false` (the default silently keeps the last value).
 - The request body is capped at 16 KB (`413` above that). The Kestrel default is about 30 MB.
 
@@ -96,7 +96,7 @@ The API follows **Checkout.com's public API conventions** where they don't confl
 | Authorized | `201 Created` + `Location: /api/payments/{id}` | `PaymentResponse`, `status: "Authorized"` |
 | Declined | `201 Created` + `Location` | `PaymentResponse`, `status: "Declined"` |
 | Rejected (validation) | `422 Unprocessable Entity` | ProblemDetails, `payment_status: "Rejected"`, `error_codes` |
-| Malformed JSON | `400 Bad Request` (`413` if over 16 KB, `415` if not JSON) | ProblemDetails |
+| Malformed JSON | `400 Bad Request` (`413` if over 16 KB, `415` if not JSON or the charset doesn't exist) | ProblemDetails |
 | Idempotency key reused with a different body | `422` | ProblemDetails, `error_codes: ["idempotency_key_reused"]` |
 | Same key still in flight | `409 Conflict` + `Retry-After` | ProblemDetails |
 | Bank unavailable, or it refused our request | `502 Bad Gateway` | ProblemDetails, `error_codes: ["bank_unavailable"]` (nothing was charged) |
@@ -285,9 +285,11 @@ This is asymptotically optimal for the requirements. In practice, the bank's net
 - `RouteHandlerOptions.ThrowOnBadRequest = true` in every environment, so binding failures reach our handler. By default this is on only in Development.
 - `AddProblemDetails()` + one `IExceptionHandler` for unreadable request bodies. Any other exception gets the framework's generic `500` ProblemDetails. No stack traces or internals leak, even in Development.
 - A wrong type and broken JSON raise the same exception. Its inner exception tells them apart: a wrong type is `422`, broken JSON is `400`.
+- An unknown charset in `Content-Type` is a `415`. The framework reports it as a plain `InvalidOperationException`, which would otherwise be a `500` and count against our availability.
 - `UseStatusCodePages()` gives empty errors, such as an unknown URL, the same ProblemDetails format.
 - Expected failures (validation, bank outcomes, idempotency conflicts) are mapped explicitly in the endpoint (`Results<Created<PaymentResponse>, ProblemHttpResult>`). Errors use `TypedResults.Problem`, because `TypedResults.UnprocessableEntity` sends `application/json` instead of the standard `application/problem+json`. `ProducesProblem` lists each error in the OpenAPI document.
 - Every error response carries `request_id` (the W3C trace id), so a merchant support ticket links straight to the trace in Grafana.
+- **The `Accept` header is ignored**, because the API only answers in JSON. Otherwise ASP.NET Core leaves `request_id` out of errors, or sends them as plain text, when the header rules out JSON.
 
 ---
 
@@ -317,7 +319,7 @@ This is asymptotically optimal for the requirements. In practice, the bank's net
    - No request/response body logging (HTTP logging limited to method, path, status and duration). OTel HTTP instrumentation doesn't capture bodies.
    - **A test** that sends a payment and asserts the PAN and CVV never appear in captured logs (`FakeLogCollector`) or span attributes.
 2. Only the last four digits are returned (brief requirement).
-3. HTTPS redirection and HSTS outside development. The redirect needs to know the public HTTPS port, so `appsettings.json` sets `https_port` to 443 (override it with the `HTTPS_PORT` environment variable). Without it ASP.NET Core only logs a warning and serves plain HTTP. The container runs as non-root on a chiseled/distroless base image.
+3. HTTPS redirection and HSTS outside development. HSTS is added as the response starts, because the exception handler clears headers that were set earlier. The redirect needs to know the public HTTPS port, so `appsettings.json` sets `https_port` to 443 (override it with the `HTTPS_PORT` environment variable). Without it ASP.NET Core only logs a warning and serves plain HTTP. The container runs as non-root on a chiseled/distroless base image.
 4. No authentication (see non-goals). This is the most important gap for production, and the README says so.
 5. Dependencies: avoid packages that recently went commercial (MediatR, AutoMapper, FluentAssertions v8+). None are needed here.
 

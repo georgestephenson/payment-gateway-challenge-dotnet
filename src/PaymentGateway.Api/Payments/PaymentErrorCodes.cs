@@ -29,6 +29,9 @@ public static class PaymentErrorCodes
         ["$.cvv"] = CvvInvalid
     };
 
-    /// <summary>The code for a field whose JSON value has the wrong type, such as a number sent as text.</summary>
-    public static string ForWrongType(string jsonPath) => WrongTypeCodes[jsonPath];
+    /// <summary>
+    /// The code for a field whose JSON value has the wrong type, such as a number sent as text. Null if the path isn't
+    /// one of our fields, for example when a property name can't be decoded.
+    /// </summary>
+    public static string? ForWrongType(string jsonPath) => WrongTypeCodes.GetValueOrDefault(jsonPath);
 }
