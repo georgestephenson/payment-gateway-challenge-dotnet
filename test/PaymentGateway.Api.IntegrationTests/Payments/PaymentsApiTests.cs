@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Text.Json.Nodes;
 
 using Microsoft.AspNetCore.Hosting.Server;
@@ -127,6 +128,7 @@ public sealed class PaymentsApiTests : IDisposable
     [InlineData("{\"amount\":tru}")]
     [InlineData("{\"amount\":1,\"amount\":2}")]
     [InlineData("{} {}")]
+    [InlineData("""{"\ud800":1}""")]
     public async Task MalformedBodyIsABadRequest(string body)
     {
         using var client = _factory.CreateClient();
@@ -159,6 +161,60 @@ public sealed class PaymentsApiTests : IDisposable
         using var response = await client.PostAsync("/api/payments", content, TestContext.Current.CancellationToken);
 
         await AssertProblemAsync(response, HttpStatusCode.UnsupportedMediaType);
+    }
+
+    [Theory]
+    [InlineData("utf-8", HttpStatusCode.Created)]
+    [InlineData("bogus", HttpStatusCode.UnsupportedMediaType)]
+    public async Task UnknownCharsetIsUnsupported(string charset, HttpStatusCode expected)
+    {
+        using var client = _factory.CreateClient();
+        using var content = new StringContent(
+            PaymentJson.Valid().ToJsonString(), new MediaTypeHeaderValue("application/json", charset));
+
+        using var response = await client.PostAsync("/api/payments", content, TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, response.StatusCode);
+        if (expected != HttpStatusCode.Created)
+        {
+            await AssertProblemAsync(response, expected);
+            Assert.Empty(_factory.Bank.Received);
+        }
+    }
+
+    [Theory]
+    [InlineData("text/html")]
+    [InlineData("text/plain")]
+    [InlineData("application/xml")]
+    public async Task ErrorFormatDoesNotDependOnTheAcceptHeader(string accept)
+    {
+        _factory.Bank.Returns(BankOutcome.Unavailable);
+        using var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Add("Accept", accept);
+
+        using var malformed = await client.PostPaymentAsync("{");
+        using var rejected = await client.PostPaymentAsync("{}");
+        using var bankUnavailable = await client.PostPaymentAsync(PaymentJson.Valid().ToJsonString());
+        using var unknownUrl = await GetAsync(client, "/nope");
+
+        await AssertProblemAsync(malformed, HttpStatusCode.BadRequest);
+        await AssertProblemAsync(rejected, HttpStatusCode.UnprocessableEntity);
+        await AssertProblemAsync(bankUnavailable, HttpStatusCode.BadGateway);
+        await AssertProblemAsync(unknownUrl, HttpStatusCode.NotFound);
+    }
+
+    [Theory]
+    [InlineData("{", HttpStatusCode.BadRequest)]
+    [InlineData("{}", HttpStatusCode.UnprocessableEntity)]
+    [InlineData("""{"amount":"1"}""", HttpStatusCode.UnprocessableEntity)]
+    public async Task HstsIsSentWithErrors(string body, HttpStatusCode expected)
+    {
+        using var client = _factory.CreateClient();
+
+        using var response = await client.PostPaymentAsync(body);
+
+        Assert.Equal(expected, response.StatusCode);
+        Assert.Single(response.Headers.GetValues("Strict-Transport-Security"));
     }
 
     [Theory]
@@ -196,15 +252,20 @@ public sealed class PaymentsApiTests : IDisposable
     }
 
     [Theory]
-    [InlineData("Production")]
-    [InlineData("Development")]
-    public async Task UnexpectedErrorDoesNotLeakDetails(string environment)
+    [InlineData("Production", null)]
+    [InlineData("Production", "utf-8")]
+    [InlineData("Development", null)]
+    public async Task UnexpectedErrorDoesNotLeakDetails(string environment, string? charset)
     {
         _factory.Bank.Respond = () => throw new InvalidOperationException("internal detail");
         using var factory = _factory.WithWebHostBuilder(builder => builder.UseSetting("environment", environment));
         using var client = factory.CreateClient();
 
-        using var response = await client.PostPaymentAsync(PaymentJson.Valid().ToJsonString());
+        // Only an unknown charset is a 415. Without one, or with a known one, a real error must stay a 500.
+        using var content = new StringContent(
+            PaymentJson.Valid().ToJsonString(), new MediaTypeHeaderValue("application/json", charset));
+
+        using var response = await client.PostAsync("/api/payments", content, TestContext.Current.CancellationToken);
 
         var problem = await AssertProblemAsync(response, HttpStatusCode.InternalServerError);
         Assert.DoesNotContain("internal detail", problem.ToJsonString());

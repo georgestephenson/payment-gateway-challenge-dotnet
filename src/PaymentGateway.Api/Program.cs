@@ -31,6 +31,12 @@ builder.Services.AddPayments();
 
 var app = builder.Build();
 
+if (!app.Environment.IsDevelopment())
+{
+    app.UseHstsOnEveryResponse();
+}
+
+app.UseJsonErrorsForEveryClient();
 app.UseExceptionHandler();
 
 // Gives empty error responses, such as a 404 for an unknown URL, the same JSON format as every other error.
@@ -43,7 +49,6 @@ if (app.Environment.IsDevelopment())
 }
 else
 {
-    app.UseHsts();
     app.UseHttpsRedirection();
 }
 
