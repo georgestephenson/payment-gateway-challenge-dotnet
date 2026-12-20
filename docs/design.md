@@ -457,8 +457,9 @@ One script, three scenarios. It doubles as the traffic generator for the alert d
 
 ZAP reads the OpenAPI document and attacks every endpoint with injection, malformed-input and information-leak checks. It runs against the API and the bank simulator in CI, never against anything we don't own.
 
-- The build fails on any finding, even a low one, and none are accepted.
-- **The scan has to get past validation to be worth anything.** On its own, ZAP sent payments that were all rejected as invalid, and still reported success. `tools/zap/zap.properties` gives it valid details to start from, and `scan.sh` fails if no payment was processed during the scan.
+- The build fails on any finding of low risk or above, and none are accepted. ZAP's script leaves out informational findings.
+- **The scan has to reach our code to be worth anything.** On its own, ZAP sent payments that were all rejected as invalid, and looked up a payment id that never matched the route, and still reported success. `tools/zap/zap.properties` gives it valid details to start from, and `scan.sh` gives it the id of a real payment. The scan fails if fewer than 10 payments were processed, or if ZAP never retrieved one.
+- ZAP also attacks the URL path, which it doesn't do by default, because that is where the payment id is.
 - The API publishes OpenAPI 3.0, because ZAP misreads types in .NET's default, 3.1, and sent amounts as text.
 - ZAP's self-update is off, so a result only changes when we change its version.
 - It adds to the abuse cases in §9.2 and the dependency, secret and image scans in §10.

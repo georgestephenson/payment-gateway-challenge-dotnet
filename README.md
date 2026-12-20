@@ -167,10 +167,10 @@ This catches slowdowns and concurrency bugs. It doesn't show what production cou
 ./tools/security.sh   # vulnerable packages, and secrets in the git history; needs Docker and jq
 
 docker compose up -d --build --no-deps bank_simulator api
-./tools/zap/scan.sh   # attacks the running API with OWASP ZAP
+./tools/zap/scan.sh   # attacks the running API with OWASP ZAP; needs Docker, curl and jq
 ```
 
-ZAP tries known attacks, such as injection, against every endpoint, and the build fails on any finding. It is an automated scan, not a penetration test: it can't find mistakes in the business logic, as a skilled tester would.
+ZAP tries known attacks, such as injection, against every payment endpoint, and the build fails on any finding of low risk or above. It is an automated scan, not a penetration test: it can't find mistakes in the business logic, as a skilled tester would.
 
 CI also scans the container image with Trivy.
 

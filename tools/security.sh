@@ -20,4 +20,13 @@ fi
 echo "None found"
 
 echo "Secrets (gitleaks)"
-docker run --rm --network none --volume "$PWD:/repo:ro" "$gitleaks" git /repo --redact --no-banner
+report=$(docker run --rm --network none --volume "$PWD:/repo:ro" "$gitleaks" git /repo --redact --no-banner --no-color 2>&1) || {
+    echo "$report" >&2
+    exit 1
+}
+echo "$report"
+# gitleaks also succeeds when it can't read the history, for example in a git worktree.
+if ! grep -Eq '[1-9][0-9]* commits scanned' <<< "$report"; then
+    echo 'No commits were scanned. Run this in a normal clone, not a worktree.' >&2
+    exit 1
+fi
