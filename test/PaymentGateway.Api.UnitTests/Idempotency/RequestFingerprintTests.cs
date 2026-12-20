@@ -21,9 +21,7 @@ public class RequestFingerprintTests
         Request with { ExpiryMonth = 5 },
         Request with { ExpiryYear = 2028 },
         Request with { Currency = "USD" },
-        Request with { Amount = 1051 },
-        Request with { Cvv = "123" },
-        Request with { Cvv = null }
+        Request with { Amount = 1051 }
     ];
 
     [Fact]
@@ -32,8 +30,14 @@ public class RequestFingerprintTests
 
     [Theory]
     [MemberData(nameof(ChangedRequests), DisableDiscoveryEnumeration = true)]
-    public void EveryFieldChangesTheFingerprint(ProcessPaymentRequest changed) =>
+    public void EveryFieldExceptTheCvvChangesTheFingerprint(ProcessPaymentRequest changed) =>
         Assert.NotEqual(RequestFingerprint.Compute(Request), RequestFingerprint.Compute(changed));
+
+    [Theory]
+    [InlineData("123")]
+    [InlineData(null)]
+    public void CvvIsNotPartOfTheFingerprint(string? cvv) =>
+        Assert.Equal(RequestFingerprint.Compute(Request), RequestFingerprint.Compute(Request with { Cvv = cvv }));
 
     [Fact]
     public void FingerprintIsAHash()

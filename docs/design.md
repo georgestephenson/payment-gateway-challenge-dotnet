@@ -258,7 +258,7 @@ sequenceDiagram
 - `InMemoryPaymentRepository` uses a `ConcurrentDictionary<Guid, Payment>` (the template's `List<T>` wasn't thread-safe and lookups were O(n)).
 - `InMemoryIdempotencyStore` keeps a dictionary of keys and a queue of expiry times under **one lock**, so a key can only be claimed once. Every operation is O(1), so the lock is held far more briefly than the bank call it protects.
 - Completed keys go into the FIFO **expiry queue**. Every key has the same TTL, so the oldest is always at the head, and each new request removes expired keys from the front. Evicting only when a key is looked up again would leak memory, because most keys are never reused.
-- The in-flight marker is released in a `finally` unless the payment completed, so an unexpected exception can't lock a key.
+- The in-flight marker is released in a `finally` unless the payment completed, so an unexpected exception can't lock a key. If the exception came after the bank authorised the payment, a retry could charge the card twice (§13).
 - Both are registered behind interfaces as singletons. In production, Postgres (unique constraint on the idempotency key, per merchant once auth exists) and Redis (`SET NX PX`) would replace them.
 
 ### 4.7 Time and space complexity
@@ -297,9 +297,9 @@ This is asymptotically optimal for the requirements. In practice, the bank's net
 
 | Aspect | Design |
 |---|---|
-| Header | `Idempotency-Key`, optional (as at Checkout). Invalid format, including an empty value → 400 `idempotency_key_invalid`. Ignoring it would leave the merchant unprotected without knowing. |
+| Header | `Idempotency-Key`, optional (as at Checkout). 1-255 printable ASCII characters without commas. Anything else, including an empty value → 400 `idempotency_key_invalid`. Commas are refused because a header sent twice arrives as `k,k`, which would otherwise count as a new key. Ignoring it would leave the merchant unprotected without knowing. |
 | Scope | Global (single implicit merchant). Would become `(merchant_id, key)` with merchant auth. |
-| Fingerprint | SHA-256 of the parsed request, so whitespace and property order don't matter. Held in memory only. **If the store were persisted, switch to HMAC-SHA256 with a secret key**, because the body contains a PAN and an unkeyed hash of a PAN can be brute-forced. |
+| Fingerprint | SHA-256 of the parsed request **without the CVV**, so whitespace and property order don't matter. A CVV must not be kept after authorisation, and it could be brute-forced from the hash. So a request that reuses a key and changes only the CVV gets the original payment back. Held in memory only. **If the store were persisted, switch to HMAC-SHA256 with a secret key**, because the body contains a PAN and an unkeyed hash of a PAN can be brute-forced. |
 | Same key + same fingerprint, completed | Return the **stored payment** with the same status code, body and `Location`, plus `Idempotent-Replayed: true`. The bank is not called again. |
 | Same key + different fingerprint | `422` `idempotency_key_reused`. |
 | Same key, first request still in flight | `409 Conflict` `idempotency_key_in_progress` + `Retry-After: 1`. |
@@ -308,7 +308,7 @@ This is asymptotically optimal for the requirements. In practice, the bank's net
 | TTL | 72 hours ([Checkout's documented window](https://www.checkout.com/docs/developer-resources/api/idempotency)), evicted through an expiry queue (§4.6). |
 | Observability | Counter `payment_gateway.idempotency.outcomes{result=new|replayed|conflict|mismatch}`. |
 
-**Known limitation (documented in the README):** a 504 releases the key even though the bank may have authorised the payment. A production system would record a `Pending` payment, reconcile with the acquirer (status query or bank-side idempotency key), and resolve it asynchronously.
+**Known limitation (documented in the README):** a 504 releases the key even though the bank may have authorised the payment. So does an unexpected exception after the bank has answered, such as a failure to store the payment, which the merchant sees as a 500. In both cases a retry could charge the card twice. A production system would record a `Pending` payment before calling the bank, reconcile with the acquirer (status query or bank-side idempotency key), and resolve it asynchronously.
 
 ---
 
@@ -428,7 +428,7 @@ Notes:
 | Currency | `gbp`, `" GBP"`, `GB`, `GBPP`, a valid ISO code we don't support (`JPY`) |
 | JSON body | Empty, `null`, `[]`, truncated, duplicate property, unknown property, wrong content type, over 16 KB |
 | Payment id | Not a GUID, empty GUID, unknown GUID |
-| Idempotency | Key of 1, 255 and 256 characters, non-ASCII key, 100 parallel requests with one key (exactly one bank call), just before and at the 72-hour expiry, same JSON with different whitespace or property order, key released after an unexpected exception, memory drops after expiry |
+| Idempotency | Key of 1, 255 and 256 characters, non-ASCII key, header sent twice, 100 parallel requests with one key (exactly one bank call), just before and at the 72-hour expiry, same JSON with different whitespace or property order, key released after an unexpected exception, memory drops after expiry |
 | Bank | 200 with an empty or invalid body, missing `authorized`, unexpected 3xx/4xx, connection refused, slow response, merchant disconnects mid-call, circuit open |
 
 ### 9.3 Performance tests (k6)
@@ -524,6 +524,7 @@ Checkout says *"an AI-first mindset ... [is] now fundamental to how we hire and 
 | C# linting | SDK analyzers (`latest-recommended`) + a few style rules | `latest-all`, Meziantou, SonarAnalyzer, StyleCop | Tried on this code: `latest-all` and Meziantou reported mostly library rules such as `ConfigureAwait`, and no bugs. Sonar works best with a server, and StyleCop is mostly about style, which `.editorconfig` covers. |
 | NuGet audit warnings | Reported, but not build errors | Errors like every other warning | Advisories are published at any time, so a clean clone could stop building with no code change. The CI security job (Phase 10) fails on them instead. |
 | Idempotency window | 72h, 2xx-only caching | 24h | Matches Checkout's documented behaviour. |
+| CVV in the idempotency fingerprint | Left out | Include it; HMAC with a key generated at startup | Even a hash of the CVV shouldn't be kept after authorisation. An HMAC key in the same memory wouldn't protect it. |
 
 ---
 
@@ -535,7 +536,7 @@ Each limitation is a deliberate choice. The README repeats this table for assess
 |---|---|---|
 | In-memory payments and idempotency stores; data is lost on restart and not shared across instances | The brief explicitly allows it; a database adds setup cost for reviewers | Postgres + Redis behind the existing interfaces |
 | No merchant authentication | Not in the brief; it would change the API reviewers test against | Per-merchant API keys or OAuth2; scope reads and idempotency keys per merchant |
-| An unknown bank outcome (504) can't be resolved, and releases the idempotency key | The simulator has no status query or bank-side idempotency | `Pending` status + reconciliation with the acquirer |
+| An unknown bank outcome (504), or an unexpected exception after the bank call (500), can't be resolved and releases the idempotency key, so a retry could charge twice | The simulator has no status query or bank-side idempotency. Keeping the key would lock the merchant out of a payment that may not have happened | `Pending` status stored before the bank call + reconciliation with the acquirer |
 | The circuit breaker doesn't open if the bank sends headers and then stalls. Each payment waits for the full `HttpClient.Timeout` (15s) and ends as a 504 | The resilience handler finishes once the headers arrive, so it counts the call as a success. Fixing it needs a custom handler, for a failure the simulator never produces | Buffer the response body inside the resilience pipeline, so a stall counts as a failure |
 | Only GBP, USD, EUR | The brief caps validation at 3 currencies | A currency table with per-currency minor-unit rules |
 | No Luhn check | Not in the brief; it would reject the simulator's test cards | Add one alongside BIN/scheme detection |

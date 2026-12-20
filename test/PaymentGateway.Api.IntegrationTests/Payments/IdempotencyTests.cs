@@ -111,6 +111,26 @@ public sealed class IdempotencyTests : IDisposable
         Assert.False(retried.Headers.Contains("Idempotent-Replayed"));
     }
 
+    [Theory]
+    [InlineData(Key, Key)]
+    [InlineData($"{Key}, {Key}")]
+    public async Task RepeatedKeyHeaderIsABadRequest(params string[] values)
+    {
+        using var first = await _client.PostPaymentAsync(PaymentJson.Valid().ToJsonString(), Key);
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/payments")
+        {
+            Content = PaymentJson.Content(PaymentJson.Valid().ToJsonString())
+        };
+        request.Headers.TryAddWithoutValidation("Idempotency-Key", values);
+        using var retry = await _client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.BadRequest, retry.StatusCode);
+        Assert.Equal(
+            "idempotency_key_invalid", (await retry.ReadJsonAsync())["error_codes"]![0]!.GetValue<string>());
+        Assert.Single(_factory.Bank.Received);
+    }
+
     [Fact]
     public async Task InvalidKeyIsABadRequest()
     {
