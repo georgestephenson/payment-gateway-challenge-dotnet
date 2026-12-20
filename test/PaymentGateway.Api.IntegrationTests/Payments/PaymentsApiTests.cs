@@ -223,9 +223,12 @@ public sealed class PaymentsApiTests : IDisposable
     public async Task BodyIsLimitedTo16Kilobytes(int size, HttpStatusCode expected)
     {
         // The in-memory test server doesn't enforce the limit, so this needs the real one.
-        // Development, because the real server listens on plain HTTP here.
-        using var factory = _factory.WithWebHostBuilder(builder => builder.UseSetting("environment", "Development"));
-        factory.UseKestrel(0);
+        // Development, because the real server listens on plain HTTP here. Without the URL setting, it would use port
+        // 5000, and fail wherever something else already does.
+        using var factory = _factory.WithWebHostBuilder(builder => builder
+            .UseSetting("environment", "Development")
+            .UseSetting("urls", "http://127.0.0.1:0"));
+        factory.UseKestrel();
         factory.StartServer();
         var addresses = factory.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!;
         using var client = new HttpClient { BaseAddress = new Uri(addresses.Addresses.Single()) };
