@@ -25,7 +25,7 @@ public static class PaymentProblems
         Error(
             StatusCodes.Status400BadRequest,
             "Invalid idempotency key",
-            "The Idempotency-Key header must be 1 to 255 printable ASCII characters.",
+            "The Idempotency-Key header must be sent once, as 1 to 255 printable ASCII characters without commas.",
             RequestInvalid,
             PaymentErrorCodes.IdempotencyKeyInvalid);
 

@@ -43,6 +43,7 @@ public sealed class PaymentProcessor(
         finally
         {
             // Runs even after an unexpected exception, so a bug can't lock a merchant's key.
+            // If the bank had already charged the card, a retry would charge it again (see the known limitations in docs/design.md).
             await (payment is null
                 ? idempotency.ReleaseAsync(idempotencyKey)
                 : idempotency.CompleteAsync(idempotencyKey, payment));
