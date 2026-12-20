@@ -12,7 +12,7 @@ Merchants can't take some or all payments. They get one of two answers:
 
 ## First checks
 1. [Dashboard](http://localhost:3000/d/payment-gateway), "Bank calls by outcome": is it `unavailable`, `unknown` or both? Unknown is worse, because money may have moved.
-2. "Circuit breaker": if it is open, the bank is failing most calls, not just a few.
+2. "Bank failures": what share of calls is failing? Don't judge this from "Circuit breaker". It opens when 10% of calls fail, so open doesn't mean a full outage. It also needs at least 100 calls in 40 seconds, so with little traffic it stays closed even if every call fails.
 3. "Bank latency": a rise just before the failures points to the bank slowing down, so expect timeouts.
 4. Logs: `{service_name="payment-gateway"} | severity_number >= 13`. Open a trace from one of them and look at the status or error on the bank call.
 5. Did we deploy or change `BankSimulator__BaseUrl` or the network just before it started?

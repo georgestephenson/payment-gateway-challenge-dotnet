@@ -1,6 +1,7 @@
 apiVersion: 1
 
-# The four alerts in docs/design.md section 8.5. Each ratio is empty or NaN when there is no traffic, which counts as OK.
+# The five alerts in docs/design.md section 8.5. The first four are empty or NaN when there is no traffic, which counts as
+# OK. They look the same when the gateway is down, so the last one fires when its metrics stop arriving.
 groups:
   - orgId: 1
     name: Payment gateway
@@ -130,3 +131,33 @@ groups:
               expression: value
               conditions:
                 - evaluator: { type: gt, params: [1] }
+      - uid: gateway-not-reporting
+        title: GatewayNotReporting
+        condition: threshold
+        for: 1m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: No metrics are arriving from the gateway. It may be down.
+          runbook_url: https://github.com/georgestephenson/payment-gateway-challenge-dotnet/blob/main/docs/runbooks/gateway-not-reporting.md
+          __dashboardUid__: payment-gateway
+          __panelId__: "2"
+        data:
+          - refId: value
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: value
+              instant: true
+              # Exported even without traffic. Two minutes allows for a missed export at the default interval of 60 seconds.
+              expr: absent_over_time(dotnet_process_memory_working_set_bytes{job="payment-gateway"}[2m])
+          - refId: threshold
+            datasourceUid: __expr__
+            model:
+              refId: threshold
+              type: threshold
+              expression: value
+              conditions:
+                - evaluator: { type: gt, params: [0] }

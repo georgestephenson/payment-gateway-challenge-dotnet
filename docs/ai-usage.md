@@ -14,7 +14,7 @@ How AI was used to build this project, and how its output was checked. Updated a
 | 6. Idempotency | Wrote the tests, then the store and its use in the processor | PR review (pending) | The design's concurrent dictionary plus a locked queue was replaced by one lock, which is easier to prove correct. A test with 100 parallel requests confirms that only one reaches the bank. An AI code review of the PR found that a key header sent twice counted as a new key, so a retry could charge again, and that the fingerprint included the CVV. Both were fixed with tests. The review's suggested HMAC wouldn't have helped, because its key would sit in the same memory, so the CVV is left out instead. A third finding, an exception after the bank call releasing the key, is documented as a limitation (design §13). |
 | 7. Observability | Wrote the tests, then the logs, metrics, traces and OpenTelemetry setup | PR review (pending) | Planting leaks on purpose showed that the test on exported telemetry missed a CVV, because the export format is binary. It now checks for that encoding too. An AI code review of the PR found that a card number in the URL was exported on the request span, that a caller could turn off tracing for their own payments, and that two tests shared a trace id and could fail at random. All three were fixed, and the first two have tests that failed before the fix. |
 | 8. Documentation | Wrote the README | PR review (pending) | The README's steps were followed in a clean clone, and every link was checked. |
-| 9. Observability stack | Wrote the container image, dashboard, alerts, runbooks and k6 script | PR review (pending) | Following an alert to its logs in a real browser showed that Grafana's link from a trace to its logs found nothing, although the log existed. The image searched only the few milliseconds the request lasted. Now fixed in our settings. |
+| 9. Observability stack | Wrote the container image, dashboard, alerts, runbooks and k6 script | PR review (pending) | Following an alert to its logs in a real browser showed that Grafana's link from a trace to its logs found nothing, although the log existed. The image searched only the few milliseconds the request lasted. Now fixed in our settings. An AI code review of the PR found that no alert fired if the gateway itself went down, that two runbooks could point to the wrong cause, and that Grafana and the API were open to the local network. All four were fixed. |
 
 ## Measurements
 
@@ -29,7 +29,7 @@ As of phase 9:
 | Prototyping a framework feature before relying on it | 4 |
 | Breaking something on purpose to see if a check fails | 3 |
 | Writing the tests or mapping out the failures first | 2 |
-| Code review of the pull request | 18 |
+| Code review of the pull request | 22 |
 | Using the finished feature as a reviewer would | 1 |
 
 Most were found by reviewing the pull requests or checking an assumption, not by the tests passing.
