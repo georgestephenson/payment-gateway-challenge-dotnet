@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Text.Json;
 
 using PaymentGateway.Api.AcquiringBank;
@@ -56,6 +57,16 @@ public class BankSimulatorClientTests
         Assert.Equal(new BankAuthorizationResult(BankOutcome.Unknown), result);
     }
 
+    [Fact]
+    public async Task SuccessWithAnUnknownCharsetMeansTheOutcomeIsUnknown()
+    {
+        var content = new StringContent(
+            """{"authorized":true}""", new MediaTypeHeaderValue("application/json", "utf8x"));
+        var handler = new StubBankHandler(() => new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
+
+        Assert.Equal(new BankAuthorizationResult(BankOutcome.Unknown), await AuthorizeAsync(handler));
+    }
+
     [Theory]
     [InlineData(HttpStatusCode.ServiceUnavailable, BankOutcome.Unavailable)]
     [InlineData(HttpStatusCode.InternalServerError, BankOutcome.Unknown)]
@@ -64,7 +75,11 @@ public class BankSimulatorClientTests
     [InlineData(HttpStatusCode.NoContent, BankOutcome.Unknown)]
     [InlineData(HttpStatusCode.BadRequest, BankOutcome.Rejected)]
     [InlineData(HttpStatusCode.NotFound, BankOutcome.Rejected)]
-    [InlineData(HttpStatusCode.TemporaryRedirect, BankOutcome.Rejected)]
+    [InlineData((HttpStatusCode)499, BankOutcome.Rejected)]
+    [InlineData(HttpStatusCode.MultipleChoices, BankOutcome.Unknown)]
+    [InlineData(HttpStatusCode.SeeOther, BankOutcome.Unknown)]
+    [InlineData(HttpStatusCode.TemporaryRedirect, BankOutcome.Unknown)]
+    [InlineData((HttpStatusCode)399, BankOutcome.Unknown)]
     public async Task UnsuccessfulStatusIsMapped(HttpStatusCode statusCode, BankOutcome expected)
     {
         var result = await AuthorizeAsync(StubBankHandler.Returning(statusCode, "{}"));
@@ -90,7 +105,16 @@ public class BankSimulatorClientTests
         { new BrokenCircuitException(), BankOutcome.Unavailable },
         { new RateLimiterRejectedException(), BankOutcome.Unavailable },
         { new TimeoutRejectedException(), BankOutcome.Unknown },
-        { new TaskCanceledException(), BankOutcome.Unknown }
+        { new TaskCanceledException(), BankOutcome.Unknown },
+
+        // SocketsHttpHandler.ConnectTimeout
+        { new TaskCanceledException(null, new TimeoutException()), BankOutcome.Unavailable },
+
+        // HttpClient.Timeout
+        {
+            new TaskCanceledException(null, new TimeoutException(null, new TaskCanceledException())),
+            BankOutcome.Unknown
+        }
     };
 
     [Theory]

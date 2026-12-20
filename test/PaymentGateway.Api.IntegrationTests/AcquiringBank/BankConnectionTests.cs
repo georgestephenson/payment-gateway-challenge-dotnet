@@ -24,6 +24,23 @@ public class BankConnectionTests
         Assert.Equal(new BankAuthorizationResult(BankOutcome.Authorized, "abc"), await AuthorizeAsync(server.BaseUrl));
     }
 
+    [Theory]
+    [InlineData("/v1")]
+    [InlineData("/v1/")]
+    public async Task PathInTheBaseUrlIsKept(string path)
+    {
+        var requestPath = "";
+        await using var server = await BankServer.StartAsync(context =>
+        {
+            requestPath = context.Request.Path;
+            return context.Response.WriteAsync("""{"authorized":true}""");
+        });
+
+        await AuthorizeAsync(server.BaseUrl + path);
+
+        Assert.Equal("/v1/payments", requestPath);
+    }
+
     [Fact]
     public async Task FailedRequestIsNeverRetried()
     {
@@ -42,6 +59,19 @@ public class BankConnectionTests
         listener.Stop();
 
         Assert.Equal(BankOutcome.Unavailable, (await AuthorizeAsync($"http://127.0.0.1:{port}")).Outcome);
+    }
+
+    [Fact]
+    public async Task ConnectionThatTimesOutIsUnavailable()
+    {
+        // The TLS handshake is never answered, so the client can't finish connecting.
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+
+        var result = await AuthorizeAsync($"https://127.0.0.1:{port}", "00:00:01");
+
+        Assert.Equal(BankOutcome.Unavailable, result.Outcome);
     }
 
     [Fact]
@@ -83,7 +113,7 @@ public class BankConnectionTests
     }
 
     [Fact]
-    public async Task RedirectIsNotFollowed()
+    public async Task RedirectIsUnknownAndNotFollowed()
     {
         await using var server = await BankServer.StartAsync(context =>
         {
@@ -91,7 +121,7 @@ public class BankConnectionTests
             return Task.CompletedTask;
         });
 
-        Assert.Equal(BankOutcome.Rejected, (await AuthorizeAsync(server.BaseUrl)).Outcome);
+        Assert.Equal(BankOutcome.Unknown, (await AuthorizeAsync(server.BaseUrl)).Outcome);
         Assert.Equal(1, server.RequestCount);
     }
 
@@ -110,9 +140,33 @@ public class BankConnectionTests
         Assert.Equal(100, server.RequestCount);
     }
 
+    [Fact]
+    public async Task RepeatedConnectTimeoutsOpenTheCircuit()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        await using var factory = CreateFactory($"https://127.0.0.1:{port}", "00:00:01");
+        var bank = factory.Services.GetRequiredService<IAcquiringBank>();
+
+        await Task.WhenAll(Enumerable.Range(0, 100).Select(_ => bank.AuthorizeAsync(CreateDetails())));
+        while (listener.Pending())
+        {
+            (await listener.AcceptTcpClientAsync(TestContext.Current.CancellationToken)).Dispose();
+        }
+
+        Assert.Equal(BankOutcome.Unavailable, (await bank.AuthorizeAsync(CreateDetails())).Outcome);
+        Assert.False(listener.Pending(), "The open circuit should have stopped the last call from connecting.");
+    }
+
     [Theory]
     [InlineData("", "00:00:05", "BaseUrl")]
     [InlineData("not-a-url", "00:00:05", "BaseUrl")]
+    [InlineData("http://", "00:00:05", "BaseUrl")]
+    [InlineData("http://a b", "00:00:05", "BaseUrl")]
+    [InlineData("ftp://bank.example", "00:00:05", "BaseUrl")]
+    [InlineData("https://bank.example/v1?key=value", "00:00:05", "BaseUrl")]
+    [InlineData("https://bank.example/v1#fragment", "00:00:05", "BaseUrl")]
     [InlineData("http://localhost:8080", "00:00:00", "Timeout")]
     [InlineData("http://localhost:8080", "00:10:00", "Timeout")]
     public async Task InvalidSettingsStopTheAppFromStarting(string baseUrl, string timeout, string setting)
