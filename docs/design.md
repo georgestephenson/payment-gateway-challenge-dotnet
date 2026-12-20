@@ -317,7 +317,8 @@ This is asymptotically optimal for the requirements. In practice, the bank's net
    - The `CardNumber` value object with a masked `ToString()`.
    - `[LoggerMessage]` source-generated logs whose signatures only accept safe fields, so there is nowhere to pass a PAN. (A redaction library such as `Microsoft.Extensions.Compliance.Redaction` would be redundant here. It's worth adding once many teams log payment objects.)
    - No request/response body logging (HTTP logging limited to method, path, status and duration). OTel HTTP instrumentation doesn't capture bodies.
-   - **Tests** (`CardDataTests`) that send every kind of request, including malformed ones, with every log level on and a bank that echoes the card data back. They assert that the PAN and CVV never appear in logs, spans, responses or the telemetry sent to the collector.
+   - Request spans record the route (`/api/payments/{id:guid}`) instead of the URL, because a caller could put a card number in the URL. URLs that match no route are recorded as `unknown`.
+   - **Tests** (`CardDataTests`) that send every kind of request, including malformed ones, with every log level on and a bank that echoes the card data back. They assert that the PAN and CVV never appear in logs, spans, responses or the telemetry sent to the collector. A separate test puts the PAN in the URL. It uses the configured log levels, because ASP.NET Core logs every URL below Warning.
 2. Only the last four digits are returned (brief requirement).
 3. HTTPS redirection and HSTS outside development. HSTS is added as the response starts, because the exception handler clears headers that were set earlier. The redirect needs to know the public HTTPS port, so `appsettings.json` sets `https_port` to 443 (override it with the `HTTPS_PORT` environment variable). Without it ASP.NET Core only logs a warning and serves plain HTTP. The container runs as non-root on a chiseled/distroless base image.
 4. No authentication (see non-goals). This is the most important gap for production, and the README says so.
@@ -356,6 +357,7 @@ Built-in metrics we get for free: `http.server.request.duration` (ASP.NET Core),
 
 ### 8.3 Traces
 - ASP.NET Core + HttpClient auto-instrumentation, plus a custom `ActivitySource` span `payment.process` with attributes `payment.id`, `payment.status`, `payment.currency` and `idempotency.result`.
+- **Every request is traced**, whatever the caller's `traceparent` says. By default OpenTelemetry follows the caller's sampling flag, so a merchant could turn off tracing for their payments and `request_id` would lead nowhere. Health checks are the only exception.
 - Exemplars link latency histogram spikes to traces. Trace ↔ logs correlation in Grafana goes through `trace_id`.
 
 ### 8.4 SLIs and SLOs (initial)
@@ -516,6 +518,7 @@ Checkout says *"an AI-first mindset ... [is] now fundamental to how we hire and 
 | Unclear bank failures | 504 "unknown" for anything that could have followed a charge; 502 only when nothing was charged | Treat every 5xx and connection error as unavailable | A merchant told "no payment was made" will retry. If the card was already charged, that's a double charge. |
 | Idempotency placement | Application service (`PaymentProcessor`) | HTTP middleware/filter | Must be atomic with payment creation and aware of domain fingerprinting. Testable without HTTP. |
 | Telemetry | OpenTelemetry → OTLP | Vendor SDK (Datadog) | Vendor-neutral, and reviewers can run it locally. |
+| Trace sampling | Trace every request | Follow the caller's sampling flag (the OpenTelemetry default) | `request_id` must always lead to a trace. At high volume, sample in the collector and keep every error. |
 | Local o11y stack | `grafana/otel-lgtm` | Separate collector, Prometheus, Loki, Tempo and Grafana containers | One container, full feature set, much less config to review. |
 | Ids | UUIDv7 | UUIDv4 | Time-ordered, good for indexes and debugging. |
 | Wrong-typed fields | 422 Rejected | 400 | "Must be an integer" is a validation rule in the brief, and Checkout validates data types too. |
