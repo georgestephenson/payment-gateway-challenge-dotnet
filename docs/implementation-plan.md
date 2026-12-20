@@ -179,7 +179,7 @@ The plan had a job for each check. They became two: `security`, and `container`,
 - [x] `container` job:
   - [x] Build the Phase 9 `Dockerfile` and start it with the simulator.
   - [x] Trivy scan (fail on HIGH/CRITICAL).
-  - [x] ZAP API scan. Fails on any finding, and if the scan never got past validation.
+  - [x] ZAP API scan. Fails on any finding of low risk or above, and if the scan never got past validation or never retrieved a payment.
   - [x] k6 `smoke` scenario. Fails on a missed threshold.
   - [x] Results go to the job summary.
   - [x] Push to GHCR (private package) on `main` only.

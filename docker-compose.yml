@@ -54,7 +54,7 @@ services:
       - ./tools/k6:/scripts:ro
     command: run /scripts/payments.js
 
-  # docker compose run --rm zap. Scans the api service above for security problems, and needs it running.
+  # Run by ./tools/zap/scan.sh. Scans the api service above for security problems, and needs it running.
   zap:
     image: ghcr.io/zaproxy/zaproxy:2.17.1@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c
     profiles: [zap]
@@ -62,5 +62,5 @@ services:
       - ./tools/zap:/zap/wrk:ro
     # -silent stops ZAP from updating its rules, so a result only changes when we change the version.
     command: >-
-      zap-api-scan.py -t http://api:8080/openapi/v1.json -f openapi
-      -z "-silent -configfile /zap/wrk/zap.properties"
+      zap-api-scan.py -t http://api:8080/openapi/v1.json -f openapi --hook /zap/wrk/hooks.py
+      -z "-silent -configfile /zap/wrk/zap.properties -config formhandler.fields.field(6).value=${PAYMENT_ID:-}"
