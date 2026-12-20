@@ -116,28 +116,29 @@ Ships in the same PR as Phase 1 (see "Git workflow"), so every later phase is ga
 
 ### `README.md` (root): concise but complete, written for the assessors
 
+The k6, ZAP and observability parts are added in Phases 9 and 10, when there is something to describe.
+
 It replaces the template README. Target: readable in **~10 minutes**, with every section linking to `docs/` for depth rather than repeating it. It must explain **every step of our process: design, planning and implementation**.
 
-- [ ] **Summary:** what it does, in three lines, and how it maps to the brief's requirements (a requirement → endpoint/test table).
-- [ ] **Quick start:** prerequisites (.NET 10 SDK or Docker only), `docker compose up`, `dotnet run`, `dotnet test`. Optional: `docker compose --profile observability up`.
-- [ ] **API by example:** `curl` for authorised, declined, rejected, bank unavailable, retrieve, and idempotent replay, each with its response.
-- [ ] **How we worked (the process):**
+- [x] **Summary:** what it does, in three lines, and how it maps to the brief's requirements (a requirement → endpoint/test table).
+- [x] **Quick start:** prerequisites (.NET 10 SDK or Docker only), `docker compose up`, `dotnet run`, `dotnet test`. Optional: `docker compose --profile observability up`.
+- [x] **API by example:** `curl` for authorised, declined, rejected, bank unavailable, retrieve, and idempotent replay, each with its response.
+- [x] **How we worked (the process):**
   1. *Research:* what we took from the brief and Checkout's public API conventions (idempotency window and caching, 422 error format), with links to Checkout's docs.
   2. *Design:* key decisions and why (short table, link to `docs/design.md`).
   3. *Planning:* phased plan with Must/Should priorities (link to `docs/implementation-plan.md`).
   4. *Implementation:* TDD per phase, PR per phase with CI gates, and the deliberately failing PR (links to PRs and Actions runs).
-  5. *AI usage:* how AI was used, guarded and measured (link to `docs/ai-usage.md`, `AGENTS.md`, `.claude/skills/`).
-- [ ] **Assumptions:** the short list from design §2.
-- [ ] **Going beyond the brief:** idempotency, observability, CI. What each adds, and why it doesn't bloat the core.
-- [ ] **Testing:** the pyramid, `./tools/coverage.sh`, the k6 and ZAP commands, and what each does and doesn't prove.
+  5. *AI usage:* how AI was used, guarded and measured (link to `docs/ai-usage.md`, `AGENTS.md`).
+- [x] **Assumptions:** the short list from design §2.
+- [x] **Going beyond the brief:** idempotency, observability, CI. What each adds, and why it doesn't bloat the core.
+- [x] **Testing:** the pyramid, `./tools/coverage.sh`, the k6 and ZAP commands, and what each does and doesn't prove.
 - [ ] **Observability:** dashboards, the 4 alerts and runbooks, and how to trigger an alert in 1 minute.
-- [ ] **Known limitations and why:** includes the free-GitHub-plan constraints (design §13).
-- [ ] **Three things we'd change next** (for the review conversation), then **"Taking it further"** (below).
+- [x] **Known limitations and why:** includes the free-GitHub-plan constraints (design §13).
+- [x] **Three things we'd change next** (for the review conversation), then **"Taking it further"** (below).
 
 ### Agent files and AI notes
 - [x] `AGENTS.md`: commands, conventions and hard rules for AI coding agents. `CLAUDE.md` imports it. *(Created during planning; update as phases land.)*
-- [ ] `.claude/skills/pci-review/SKILL.md` and `.claude/skills/add-validation-rule/SKILL.md`: custom skills for the review and create steps (design §11).
-- [ ] `docs/ai-usage.md`: how AI was used per phase, what was human-decided, how outputs were verified, and simple measurements (AI involvement per PR, issues caught by gates or review).
+- [x] `docs/ai-usage.md`: how AI was used per phase, what was human-decided, how outputs were verified, and simple measurements (AI involvement per PR, issues caught by gates or review).
 
 ### Before submission
 - [ ] **Explainability pass:** read every file and be able to explain each decision without notes. Simplify anything that can't be justified.

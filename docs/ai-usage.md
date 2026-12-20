@@ -13,3 +13,21 @@ How AI was used to build this project, and how its output was checked. Updated a
 | 5. Endpoints | Wrote the tests, then the endpoints, processor, storage and error handling | PR review (pending) | A prototype showed that the design's way of returning 422 sent the wrong content type. Two AI-written tests were wrong, and one of them deadlocked; test runs now have a time limit. An AI code review of the PR found four problems with error responses: a property name that crashed the error handler, an unknown charset returned as a 500, and errors without `request_id` or HSTS. All four were fixed with tests. The review's suggested HSTS fix was tried and didn't work, so a different one was used. |
 | 6. Idempotency | Wrote the tests, then the store and its use in the processor | PR review (pending) | The design's concurrent dictionary plus a locked queue was replaced by one lock, which is easier to prove correct. A test with 100 parallel requests confirms that only one reaches the bank. An AI code review of the PR found that a key header sent twice counted as a new key, so a retry could charge again, and that the fingerprint included the CVV. Both were fixed with tests. The review's suggested HMAC wouldn't have helped, because its key would sit in the same memory, so the CVV is left out instead. A third finding, an exception after the bank call releasing the key, is documented as a limitation (design §13). |
 | 7. Observability | Wrote the tests, then the logs, metrics, traces and OpenTelemetry setup | PR review (pending) | Planting leaks on purpose showed that the test on exported telemetry missed a CVV, because the export format is binary. It now checks for that encoding too. An AI code review of the PR found that a card number in the URL was exported on the request span, that a caller could turn off tracing for their own payments, and that two tests shared a trace id and could fail at random. All three were fixed, and the first two have tests that failed before the fix. |
+| 8. Documentation | Wrote the README | PR review (pending) | The README's steps were followed in a clean clone, and every link was checked. |
+
+## Measurements
+
+As of phase 8:
+
+- **AI involvement:** every pull request. Claude Code wrote the code, tests and documentation.
+- **Tests:** 264 unit and integration tests and 3 end-to-end tests, with 100% line and branch coverage.
+- **How the problems above were found:**
+
+| Found by | Problems |
+|---|---|
+| Prototyping a framework feature before relying on it | 4 |
+| Breaking something on purpose to see if a check fails | 3 |
+| Writing the tests or mapping out the failures first | 2 |
+| Code review of the pull request | 2 |
+
+Most were found by checking an assumption, not by the tests passing.
