@@ -1,8 +1,8 @@
 # Payment Gateway - Design
 
-Status: **Draft for implementation** · Target: .NET 10 (LTS) · Last updated: 2026-12-19
+Status: **Implemented** · Target: .NET 10 (LTS) · Last updated: 2026-12-20
 
-This document describes what we are building, the decisions behind it, and the assumptions made. The phased build order lives in [implementation-plan.md](implementation-plan.md). The original brief is in [assessment.md](assessment.md).
+This document describes what was built, the decisions behind it, and the assumptions made. The phased build order lives in [implementation-plan.md](implementation-plan.md). The original brief is in [assessment.md](assessment.md).
 
 ---
 
@@ -50,7 +50,7 @@ This document describes what we are building, the decisions behind it, and the a
 
 ## 3. API contract
 
-The API follows **Checkout.com's public API conventions** where they don't conflict with the brief: snake_case JSON, `201 Created` for every payment that reached the bank (including declines), `422` with machine-readable error codes for invalid requests, and an idempotency-key header. *(Check exact details against api-reference.checkout.com while implementing.)*
+The API follows **Checkout.com's public API conventions** where they don't conflict with the brief: snake_case JSON, `201 Created` for every payment that reached the bank (including declines), `422` with machine-readable error codes for invalid requests, and an idempotency-key header.
 
 ### 3.1 `POST /api/payments`
 
@@ -131,7 +131,7 @@ Rejected example:
 ```
 The body is RFC 9457 ProblemDetails with Checkout's `request_id`, `error_type` and `error_codes` fields ([Checkout API docs](https://www.checkout.com/docs/developer-resources/codes/error-codes)). Each error code names its field, so no separate per-field map is needed. `request_id` is the W3C trace id, so a support ticket leads straight to the trace.
 
-> **Decision (confirmed): 422 for Rejected.** The brief doesn't specify a status code, so we follow Checkout's style. 422 matches Checkout's `request_invalid` behaviour and separates "your JSON is broken" (400) from "your payment details are invalid" (422).
+> **Decision: 422 for Rejected.** The brief doesn't specify a status code, so we follow Checkout's style. 422 matches Checkout's `request_invalid` behaviour and separates "your JSON is broken" (400) from "your payment details are invalid" (422).
 
 > **No Luhn check (deliberate).** The brief doesn't ask for one, and the simulator chooses its outcome from the card's last digit. A Luhn check would reject most test cards a reviewer is likely to type.
 
@@ -146,7 +146,7 @@ The body is RFC 9457 ProblemDetails with Checkout's `request_id`, `error_type` a
 |---|---|
 | `GET /health/live` | Process is up (no dependencies checked). |
 | `GET /health/ready` | Ready to serve. It does **not** hard-depend on the bank, because a bank outage shouldn't pull every instance out of the load balancer. Bank health is shown through metrics and alerts instead. |
-| `GET /openapi/v1.json` + `/scalar` (dev only) | Built-in .NET 10 OpenAPI document and Scalar UI. These replace Swashbuckle, which was dropped from the .NET 9+ templates. |
+| `GET /openapi/v1.json` + `/scalar` (dev only) | Built-in .NET 10 OpenAPI document and Scalar UI. These replace Swashbuckle, which was dropped from the .NET 9+ templates. The document lists every validation rule in §3.1 except expiry, and the extra error fields. |
 
 ---
 
@@ -158,6 +158,7 @@ There is **one deployable API project**, organised **by feature** (vertical slic
 ```
 src/PaymentGateway.Api/
   Program.cs                      # composition root only
+  ApiDocumentation.cs             # OpenAPI document
   Payments/                       # the feature
     PaymentsEndpoints.cs          # Minimal API route group, TypedResults
     Contracts/                    # ProcessPaymentRequest, PaymentResponse (wire models)
@@ -316,11 +317,12 @@ This is asymptotically optimal for the requirements. In practice, the bank's net
 1. **No PAN or CVV at rest, in logs, in traces or in metrics.** This is enforced by:
    - The `CardNumber` value object with a masked `ToString()`.
    - `[LoggerMessage]` source-generated logs whose signatures only accept safe fields, so there is nowhere to pass a PAN. (A redaction library such as `Microsoft.Extensions.Compliance.Redaction` would be redundant here. It's worth adding once many teams log payment objects.)
-   - No request/response body logging (HTTP logging limited to method, path, status and duration). OTel HTTP instrumentation doesn't capture bodies.
+   - No HTTP logging, so no request or response is ever written to a log (§8.1). OTel HTTP instrumentation doesn't capture bodies.
    - Request spans record the route (`/api/payments/{id:guid}`) instead of the URL, because a caller could put a card number in the URL. URLs that match no route are recorded as `unknown`.
    - **Tests** (`CardDataTests`) that send every kind of request, including malformed ones, with every log level on and a bank that echoes the card data back. They assert that the PAN and CVV never appear in logs, spans, responses or the telemetry sent to the collector. A separate test puts the PAN in the URL. It uses the configured log levels, because ASP.NET Core logs every URL below Warning.
 2. Only the last four digits are returned (brief requirement).
 3. HTTPS redirection and HSTS outside development. HSTS is added as the response starts, because the exception handler clears headers that were set earlier. The redirect needs to know the public HTTPS port, so `appsettings.json` sets `https_port` to 443 (override it with the `HTTPS_PORT` environment variable). Without it ASP.NET Core only logs a warning and serves plain HTTP. The container runs as non-root on a chiseled/distroless base image.
+   - **Behind a proxy that handles HTTPS, set `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`.** The proxy calls the gateway over HTTP, so without this every request is redirected forever. The gateway then believes the proxy's `X-Forwarded-Proto` header, so health checks that skip the proxy must send `X-Forwarded-Proto: https` too. It's off by default because it trusts that header from any caller, which is only safe when nothing but the proxy can reach the gateway.
 4. No authentication (see non-goals). This is the most important gap for production, and the README says so.
 5. Dependencies: avoid packages that recently went commercial (MediatR, AutoMapper, FluentAssertions v8+). None are needed here.
 
@@ -334,8 +336,9 @@ This is asymptotically optimal for the requirements. In practice, the bank's net
 
 ### 8.1 Logs
 - Built-in `ILogger` with `[LoggerMessage]` source generators (zero-alloc, compile-time templates) and the OTel logs exporter. Locally the console uses the JSON formatter.
-- **Each request logs exactly one event**, which says what happened: processed, rejected, bank unavailable, outcome unknown, refused by the bank, replayed, key in progress or key reused. The processed event has `PaymentId`, `Status`, `Currency`, `Amount` and `BankDurationMs`. Trace and span ids are attached automatically.
+- **Each payment attempt logs exactly one event**, which says what happened: processed, rejected, bank unavailable, outcome unknown, refused by the bank, replayed, key in progress or key reused. The processed event has `PaymentId`, `Status`, `Currency`, `Amount` and `BankDurationMs`. Trace and span ids are attached automatically.
 - The framework's own logs are kept at Warning, so they don't bury these events.
+- **ASP.NET Core's HTTP logging is deliberately off.** The method, route, status and duration of every request are already on its span and in `http.server.request.duration`. A second log line would repeat them, and HTTP logging can also be configured to record URLs, headers and bodies, which is where card data would be. The cost is that reading a payment, and a request refused before it counts as a payment (broken JSON, an invalid idempotency key), leave a span and a metric but no log line. So they can't be seen without a telemetry collector.
 - Level policy:
   - **Information:** business outcomes, including declines and rejections. These are normal, not errors.
   - **Warning:** bank unavailable, circuit open, idempotency conflict or mismatch.
@@ -513,19 +516,22 @@ Checkout says *"an AI-first mindset ... [is] now fundamental to how we hire and 
 | Decision | Choice | Alternatives considered | Why |
 |---|---|---|---|
 | Runtime | .NET 10 LTS | .NET 11 (STS, Nov 2026) | LTS is the right default for payments infrastructure. The SDK is already installed. |
-| API style | Minimal APIs + `TypedResults` (confirmed) | Keep template controllers | Current .NET guidance for new HTTP APIs, accurate OpenAPI, less ceremony. The template README allows changing the structure. |
+| API style | Minimal APIs + `TypedResults` | Keep template controllers | Current .NET guidance for new HTTP APIs, accurate OpenAPI, less ceremony. The template README allows changing the structure. |
 | Structure | Single project, feature folders | Clean Architecture, 4 projects | The brief warns against over-engineering. Interfaces give the seams that matter. |
 | Merchant auth | Not implemented (documented as next step) | API-key auth handler | Not in the brief, and it would change the API contract reviewers test against. |
 | PCI-safe logging | Masked `CardNumber` + typed `[LoggerMessage]` + a test | `Microsoft.Extensions.Compliance.Redaction` | Same guarantee with less machinery. The test is what actually enforces it. |
 | Validation | Hand-written validator returning error codes | FluentValidation, DataAnnotations | Needs `TimeProvider` and Checkout-style error codes. ~60 lines, no dependency. |
 | JSON | snake_case | camelCase (template default) | Matches Checkout's API and the bank's wire format. |
-| Rejected status | 422 (confirmed) | 400 | The brief doesn't say, so we follow Checkout's `request_invalid` style. Separates malformed (400) from invalid (422). |
+| Rejected status | 422 | 400 | The brief doesn't say, so we follow Checkout's `request_invalid` style. Separates malformed (400) from invalid (422). |
 | Bank retries | None on POST; timeout + circuit breaker | Standard retry | Avoids double authorisation. Merchants retry safely via idempotency. |
 | Unclear bank failures | 504 "unknown" for anything that could have followed a charge; 502 only when nothing was charged | Treat every 5xx and connection error as unavailable | A merchant told "no payment was made" will retry. If the card was already charged, that's a double charge. |
 | Idempotency placement | Application service (`PaymentProcessor`) | HTTP middleware/filter | Must be atomic with payment creation and aware of domain fingerprinting. Testable without HTTP. |
 | Telemetry | OpenTelemetry → OTLP | Vendor SDK (Datadog) | Vendor-neutral, and reviewers can run it locally. |
 | Trace sampling | Trace every request | Follow the caller's sampling flag (the OpenTelemetry default) | `request_id` must always lead to a trace. At high volume, sample in the collector and keep every error. |
 | Local o11y stack | `grafana/otel-lgtm` | Separate collector, Prometheus, Loki, Tempo and Grafana containers | One container, full feature set, much less config to review. |
+| HTTP request logging | Off; spans and metrics cover it | `UseHttpLogging`, limited to safe fields | It would repeat the span, and is one setting away from logging card data (§8.1). |
+| `Rejected` | Only a field in the error response, not a `PaymentStatus` | A third enum value | A rejected payment is never stored, so a stored payment can't have that status. The enum also feeds the OpenAPI document. |
+| API documentation of the rules | Attributes on the request describe them; the validator enforces them | .NET's built-in validation from the same attributes | Its errors don't carry our error codes, and it can't check expiry against a `TimeProvider`. A test pins the documented limits. |
 | Ids | UUIDv7 | UUIDv4 | Time-ordered, good for indexes and debugging. |
 | Wrong-typed fields | 422 Rejected | 400 | "Must be an integer" is a validation rule in the brief, and Checkout validates data types too. |
 | Performance tests | k6, also used as the demo traffic generator | Separate shell script, NBomber, JMeter | One tool for both jobs, runs from a container, thresholds live in the script. |

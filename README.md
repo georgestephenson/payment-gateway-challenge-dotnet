@@ -22,6 +22,8 @@ dotnet run --project src/PaymentGateway.Api
 
 Then open http://localhost:5067/scalar/ to try the API in a browser.
 
+Outside development, HTTP is redirected to HTTPS. Behind a proxy that handles HTTPS, set `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`, or every request redirects forever. See [design §7](docs/design.md#7-security-and-compliance).
+
 To run every test, with the simulator still running:
 
 ```bash
@@ -95,7 +97,7 @@ The reasoning is in [design §2](docs/design.md#2-assumptions).
 ## Beyond the brief
 
 - **Idempotency:** a merchant can safely retry with an `Idempotency-Key` header. Keys last 72 hours, as at Checkout.com. See [design §6](docs/design.md#6-idempotency).
-- **Observability:** one structured log line per request, metrics and traces, all through OpenTelemetry. See [design §8](docs/design.md#8-observability).
+- **Observability:** one structured log line per payment attempt, metrics and traces, all through OpenTelemetry. See [design §8](docs/design.md#8-observability).
 - **CI:** every pull request is built, linted, tested and scanned before review. On `main`, the tested container image is also published to the repository's private registry.
 
 The payment flow stays readable because these sit in their own folders.

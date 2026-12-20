@@ -79,6 +79,26 @@ public class StartupTests
         Assert.Equal(new Uri("https://gateway.example/health/live"), response.Headers.Location);
     }
 
+    // The proxy ends HTTPS and calls the gateway over HTTP. Without the setting, that would redirect forever.
+    [Fact]
+    public async Task HttpsProxyIsNotRedirectedWhenForwardedHeadersAreEnabled()
+    {
+        using var production = CreateFactory(Environments.Production);
+        using var factory = production.WithWebHostBuilder(
+            builder => builder.UseSetting("FORWARDEDHEADERS_ENABLED", "true"));
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            BaseAddress = new Uri("http://gateway.example")
+        });
+        client.DefaultRequestHeaders.Add("X-Forwarded-Proto", "https");
+
+        using var response = await client.GetAsync("/health/live", TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.Contains("Strict-Transport-Security"));
+    }
+
     private static WebApplicationFactory<Program> CreateFactory(string environment) =>
         new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder.UseEnvironment(environment));
 
