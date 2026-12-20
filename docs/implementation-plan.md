@@ -1,6 +1,6 @@
 # Payment Gateway - Implementation Plan
 
-This is the build order for [design.md](design.md). Each phase ends with a green build, passing tests and a small, focused commit (or a PR within our own repository, so CI history is visible to reviewers).
+This was the build order for [design.md](design.md). Each phase ends with a green build, passing tests and a small, focused commit (or a PR within our own repository, so CI history is visible to reviewers).
 
 **Priorities:** phases are tagged **Must / Should**. All phases are built. The Must phases come first, so the core is complete and polished before the operational extras.
 
@@ -68,7 +68,7 @@ Ships in the same PR as Phase 1 (see "Git workflow"), so every later phase is ga
 ## Phase 3 - Domain + validation (Must, test-first)
 
 - [x] Create the `UnitTests` project.
-- [x] `PaymentStatus` (Authorized, Declined, Rejected) serialised as strings.
+- [x] `PaymentStatus` (Authorized, Declined) serialised as strings. `Rejected` only appears in the error response (design §12).
 - [x] `CardNumber` value object (masked `ToString`, `LastFour`, `Reveal()`), `ExpiryDate`, `SupportedCurrencies` allow-list.
 - [x] `Payment` (immutable, no PAN/CVV).
 - [x] `ProcessPaymentRequest` wire contract: snake_case, all fields nullable so "missing" can be told apart from "zero".
@@ -134,15 +134,11 @@ It replaces the template README. Target: readable in **~10 minutes**, with every
 - [x] **Testing:** the pyramid, `./tools/coverage.sh`, the k6 and ZAP commands, and what each does and doesn't prove.
 - [x] **Observability:** dashboards, the 5 alerts and runbooks, and how to trigger an alert in 1 minute.
 - [x] **Known limitations and why:** includes the free-GitHub-plan constraints (design §13).
-- [x] **Three things we'd change next** (for the review conversation), then **"Taking it further"** (below).
+- [x] **Three things we'd change next**, then **"Taking it further"** (below).
 
 ### Agent files and AI notes
 - [x] `AGENTS.md`: commands, conventions and hard rules for AI coding agents. `CLAUDE.md` imports it. *(Created during planning; update as phases land.)*
 - [x] `docs/ai-usage.md`: how AI was used per phase, what was human-decided, how outputs were verified, and simple measurements (AI involvement per PR, issues caught by gates or review).
-
-### Before submission
-- [ ] **Explainability pass:** read every file and be able to explain each decision without notes. Simplify anything that can't be justified.
-- [ ] **Rehearse live changes** for the review walkthrough: add a 4th currency, add a field to the response, stub a refund endpoint.
 
 ### "Taking it further" (README section outline)
 - **Merchant authentication (first priority):** per-merchant API keys (or OAuth2 client credentials) mapping to a merchant id; scope `GET` and idempotency keys per merchant; 404 on cross-merchant reads to prevent IDOR.
@@ -187,16 +183,6 @@ The plan had a job for each check. They became two: `security`, and `container`,
 - [x] `.github/dependabot.yml` (nuget, github-actions, docker, docker-compose; weekly, grouped).
 
 ---
-
-## Review-day demo script (~10 min)
-
-1. `docker compose --profile observability up -d` and show the clean startup.
-2. `curl` authorised → declined → rejected (show the error codes) → `GET` (masked card).
-3. Replay with the same `Idempotency-Key`: same id, `Idempotent-Replayed: true`, bank called once (show the trace). Different body → 422.
-4. Run the k6 `alert-demo` scenario. Walk through the dashboard, then the firing alert, its runbook, an exemplar trace and the correlated logs.
-5. Show the CI run on a PR (stages, coverage gate, k6 thresholds, ZAP report, Trivy and gitleaks output), then the deliberately broken PR that the gates turned red.
-6. Show the PAN-never-logged test and `AGENTS.md`, and talk through how AI was used and kept in check.
-7. Close with "Taking it further": unknown outcomes and reconciliation, which is the main gap a real gateway has to solve next.
 
 ## Working agreements
 
