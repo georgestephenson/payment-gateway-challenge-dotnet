@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 using OpenTelemetry;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
@@ -22,8 +24,14 @@ public static class ObservabilityRegistration
                     "Polly")
                 .SetExemplarFilter(ExemplarFilterType.TraceBased))
             .WithTracing(tracing => tracing
+                // The default follows the caller's traceparent, so a merchant could turn off tracing for their payments.
+                .SetSampler<AlwaysOnSampler>()
                 .AddSource(PaymentsTelemetry.Name)
-                .AddAspNetCoreInstrumentation(options => options.Filter = IsNotHealthCheck)
+                .AddAspNetCoreInstrumentation(options =>
+                {
+                    options.Filter = IsNotHealthCheck;
+                    options.EnrichWithHttpResponse = (span, _) => RemoveUrl(span);
+                })
                 .AddHttpClientInstrumentation())
             .WithLogging();
 
@@ -34,6 +42,13 @@ public static class ObservabilityRegistration
         }
 
         return services;
+    }
+
+    // Callers control the URL, so it could contain a card number. The route is safe, because it comes from our code.
+    private static void RemoveUrl(Activity span)
+    {
+        span.SetTag("url.path", span.GetTagItem("http.route") ?? "unknown");
+        span.SetTag("url.query", null);
     }
 
     private static bool IsNotHealthCheck(HttpContext context) => !context.Request.Path.StartsWithSegments("/health");

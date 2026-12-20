@@ -69,24 +69,18 @@ public partial class CardDataTests
         Assert.All(spans, span => AssertNoCardData(Describe(span)));
     }
 
+    private static readonly string[] UrlsWithACardNumber =
+    [
+        $"/api/payments/{Pan}",
+        $"/api/payments?card_number={Pan}",
+        $"/api/payments?{Pan}",
+        $"/{Pan}"
+    ];
+
     [Fact]
     public async Task CardDataNeverReachesExportedTelemetry()
     {
-        var exported = new ConcurrentQueue<(string Path, string Body)>();
-        await using var collector = await BankServer.StartAsync(async context =>
-        {
-            using var reader = new StreamReader(context.Request.Body, Encoding.Latin1);
-            exported.Enqueue((context.Request.Path, await reader.ReadToEndAsync(context.RequestAborted)));
-        });
-        await using var bank = await StartBankAsync();
-
-        await using (var factory = CreateFactory(bank.BaseUrl, collector.BaseUrl))
-        {
-            await SendEveryKindOfRequestAsync(factory);
-            Assert.True(factory.Services.GetRequiredService<TracerProvider>().ForceFlush(10_000));
-            Assert.True(factory.Services.GetRequiredService<MeterProvider>().ForceFlush(10_000));
-            Assert.True(factory.Services.GetRequiredService<LoggerProvider>().ForceFlush(10_000));
-        }
+        var exported = await ExportAsync(everyLogLevel: true, SendEveryKindOfRequestAsync);
 
         Assert.Contains(exported, item => item.Path == "/v1/traces" && item.Body.Contains("payment.process"));
         Assert.Contains(
@@ -99,6 +93,49 @@ public partial class CardDataTests
             // The export format is binary and puts a text's length in front of it.
             Assert.DoesNotContain($"{(char)Cvv.Length}{Cvv}", item.Body);
         });
+    }
+
+    // Uses the configured log levels, because the framework logs every URL below Warning.
+    [Fact]
+    public async Task CardNumberInTheUrlNeverReachesExportedTelemetry()
+    {
+        var exported = await ExportAsync(everyLogLevel: false, async factory =>
+        {
+            using var client = factory.CreateClient();
+
+            foreach (var url in UrlsWithACardNumber)
+            {
+                using var read = await client.GetAsync(url, TestContext.Current.CancellationToken);
+                using var created = await client.PostAsync(url, content: null, TestContext.Current.CancellationToken);
+                AssertNoCardData(await read.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+                AssertNoCardData(await created.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+            }
+        });
+
+        Assert.Contains(exported, item => item.Path == "/v1/traces" && item.Body.Contains("url.path"));
+        Assert.All(exported, item => AssertNoCardData(item.Body));
+    }
+
+    private static async Task<IReadOnlyCollection<(string Path, string Body)>> ExportAsync(
+        bool everyLogLevel, Func<WebApplicationFactory<Program>, Task> sendRequestsAsync)
+    {
+        var exported = new ConcurrentQueue<(string Path, string Body)>();
+        await using var collector = await BankServer.StartAsync(async context =>
+        {
+            using var reader = new StreamReader(context.Request.Body, Encoding.Latin1);
+            exported.Enqueue((context.Request.Path, await reader.ReadToEndAsync(context.RequestAborted)));
+        });
+        await using var bank = await StartBankAsync();
+
+        await using (var factory = CreateFactory(bank.BaseUrl, collector.BaseUrl, everyLogLevel))
+        {
+            await sendRequestsAsync(factory);
+            Assert.True(factory.Services.GetRequiredService<TracerProvider>().ForceFlush(10_000));
+            Assert.True(factory.Services.GetRequiredService<MeterProvider>().ForceFlush(10_000));
+            Assert.True(factory.Services.GetRequiredService<LoggerProvider>().ForceFlush(10_000));
+        }
+
+        return exported;
     }
 
     private static async Task SendEveryKindOfRequestAsync(WebApplicationFactory<Program> factory)
@@ -145,7 +182,8 @@ public partial class CardDataTests
             $$"""{"authorized":{{(status == 0 ? "true" : "false")}},"echo":{{request}}}""", context.RequestAborted);
     });
 
-    private static WebApplicationFactory<Program> CreateFactory(string bankUrl, string collectorUrl = "")
+    private static WebApplicationFactory<Program> CreateFactory(
+        string bankUrl, string collectorUrl = "", bool everyLogLevel = true)
     {
         var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder
             .UseSetting("BankSimulator:BaseUrl", bankUrl)
@@ -155,8 +193,11 @@ public partial class CardDataTests
                 .AddLogging(logging => logging.AddFakeLogging())
                 .Configure<LoggerFilterOptions>(options =>
                 {
-                    options.MinLevel = LogLevel.Trace;
-                    options.Rules.Clear();
+                    if (everyLogLevel)
+                    {
+                        options.MinLevel = LogLevel.Trace;
+                        options.Rules.Clear();
+                    }
                 })));
         factory.ClientOptions.BaseAddress = new Uri("https://gateway.example");
         return factory;
