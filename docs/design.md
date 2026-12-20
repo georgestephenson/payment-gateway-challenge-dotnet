@@ -370,7 +370,7 @@ Built-in metrics we get for free: `http.server.request.duration` (ASP.NET Core),
 ### 8.5 Alerts
 Alerts are provisioned as Grafana alert rules in `observability/grafana/alerting/`. Each has a severity, a `for` duration (to avoid flapping), a summary, and a `runbook_url` pointing to `docs/runbooks/*.md`.
 
-Four alerts, each tied to a distinct failure mode. Fewer, well-chosen alerts beat many noisy ones.
+Five alerts, each tied to a distinct failure mode. Fewer, well-chosen alerts beat many noisy ones.
 
 | Alert | Condition (PromQL sketch) | For | Severity | Why it matters |
 |---|---|---|---|---|
@@ -378,6 +378,7 @@ Four alerts, each tied to a distinct failure mode. Fewer, well-chosen alerts bea
 | **GatewayHigh5xxRate** | `http.server.request.duration` count with `status>=500` / total > 1% | 5m | critical | Availability SLO at risk. |
 | **AuthorizationRateDrop** | authorized / (authorized + declined) < 60% | 10m | warning | **Business signal.** A drop in acceptance rate is usually an issuer, acquirer or integration problem, and costs merchants revenue. |
 | **PaymentLatencyHigh** | p99 `POST /api/payments` > 1s | 10m | warning | Latency SLO at risk, often an early sign of bank degradation. |
+| **GatewayNotReporting** | `absent_over_time` of a .NET runtime metric over 2 minutes | 1m | critical | The gateway is down, or we can't see it. The other alerts treat missing data as no traffic, so without this one they would all look healthy. |
 
 Considered and left out: a separate circuit-open alert (duplicates AcquiringBankUnavailable), bank-400 (logged at Error; one occurrence is a bug to fix rather than a page) and a rejection-spike alert (a per-merchant concern once auth exists).
 
@@ -392,7 +393,7 @@ Considered and left out: a separate circuit-open alert (duplicates AcquiringBank
 - **Row 3:** bank latency and outcome breakdown, circuit state.
 - **Row 4:** idempotency outcomes, and a live log panel filtered to Warning and above.
 
-The alert thresholds are drawn on the panels they belong to, and each alert links to its panel.
+The alert thresholds are drawn on the panels they belong to, and each alert links to a panel. GatewayNotReporting has no threshold, so it links to the request rate.
 
 ---
 

@@ -108,12 +108,13 @@ Optional, and needs only Docker. If you ran the API with `dotnet run`, stop it f
 docker compose --profile observability up -d --build
 ```
 
-This starts the API and Grafana, with a [dashboard](http://localhost:3000/d/payment-gateway) and [four alerts](http://localhost:3000/alerting/list) already set up. No login is needed.
+This starts the API and Grafana, with a [dashboard](http://localhost:3000/d/payment-gateway) and [five alerts](http://localhost:3000/alerting/list) already set up. No login is needed.
 
 | Alert | What it tells you |
 |---|---|
 | AcquiringBankUnavailable | The bank is failing, so merchants can't take payments |
 | GatewayHigh5xxRate | Too many payment requests end in a server error |
+| GatewayNotReporting | The gateway is down, or its metrics have stopped arriving |
 | AuthorizationRateDrop | Nothing is broken, but the bank is declining more than usual |
 | PaymentLatencyHigh | Payments are slow |
 
@@ -142,6 +143,11 @@ To stop everything: `docker compose --profile observability down`.
 ./tools/lint.sh       # shell scripts, Dockerfile and workflows; needs Docker
 ```
 
+Full coverage shows that every branch ran, not that every result was checked. So the important safeguards were also removed on purpose to confirm that a test fails. Two examples:
+
+- [CardDataTests](test/PaymentGateway.Api.IntegrationTests/Observability/CardDataTests.cs) send every kind of request and check that no card number or CVV reaches the logs, traces or exported telemetry.
+- [Pull request 8](https://github.com/georgestephenson/payment-gateway-challenge-dotnet/pull/8) logs a card number on purpose, and CI blocks it.
+
 ### Performance
 
 With the [observability stack](#observability) running, [one k6 script](tools/k6/payments.js) sends the traffic:
@@ -154,11 +160,6 @@ SCENARIO=load docker compose run --rm k6        # up to 100 payments a second, 3
 Each payment is sent three times at once with the same idempotency key. The run fails if that ever creates more than one payment, if any response is unexpected, or if 1% of requests take over a second.
 
 This catches slowdowns and concurrency bugs. It doesn't show what production could handle, because everything runs on one machine with a simulated bank.
-
-Full coverage shows that every branch ran, not that every result was checked. So the important safeguards were also removed on purpose to confirm that a test fails. Two examples:
-
-- [CardDataTests](test/PaymentGateway.Api.IntegrationTests/Observability/CardDataTests.cs) send every kind of request and check that no card number or CVV reaches the logs, traces or exported telemetry.
-- [Pull request 8](https://github.com/georgestephenson/payment-gateway-challenge-dotnet/pull/8) logs a card number on purpose, and CI blocks it.
 
 ## How it was built
 

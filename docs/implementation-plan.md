@@ -132,7 +132,7 @@ It replaces the template README. Target: readable in **~10 minutes**, with every
 - [x] **Assumptions:** the short list from design §2.
 - [x] **Going beyond the brief:** idempotency, observability, CI. What each adds, and why it doesn't bloat the core.
 - [x] **Testing:** the pyramid, `./tools/coverage.sh`, the k6 and ZAP commands, and what each does and doesn't prove.
-- [x] **Observability:** dashboards, the 4 alerts and runbooks, and how to trigger an alert in 1 minute.
+- [x] **Observability:** dashboards, the 5 alerts and runbooks, and how to trigger an alert in 1 minute.
 - [x] **Known limitations and why:** includes the free-GitHub-plan constraints (design §13).
 - [x] **Three things we'd change next** (for the review conversation), then **"Taking it further"** (below).
 
@@ -163,7 +163,7 @@ It replaces the template README. Target: readable in **~10 minutes**, with every
 - [x] Multi-stage `Dockerfile` (SDK build → `aspnet:10.0-noble-chiseled`, non-root).
 - [x] `docker-compose.yml`: add an `api` service (from the Dockerfile) and `lgtm` (`grafana/otel-lgtm`, pinned tag) under `profiles: [observability]`. The `bank_simulator` service is unchanged.
 - [x] `observability/grafana/dashboards/payment-gateway.json` + provisioning YAML.
-- [x] `observability/grafana/alerting/rules.yaml` (the 4 alerts in design §8.5), `contact-points.yaml` (webhook/Slack placeholder), notification policy routing by severity.
+- [x] `observability/grafana/alerting/rules.yaml` (the 5 alerts in design §8.5), `contact-points.yaml` (webhook/Slack placeholder), notification policy routing by severity.
 - [x] `docs/runbooks/<alert>.md`, one per alert: meaning, impact, first checks (dashboard panels, log queries), mitigations.
 - [x] `tools/k6/payments.js` with the `smoke`, `load` and `alert-demo` scenarios (design §9.3), run from the `grafana/k6` container with a pinned tag.
 - [x] Verify the `otel-lgtm` provisioning mount paths against the image's docs for the pinned version.

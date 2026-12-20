@@ -19,7 +19,7 @@ services:
     build: .
     profiles: [observability]
     ports:
-      - "5067:8080"
+      - "127.0.0.1:5067:8080"
     environment:
       # Production redirects to HTTPS, which needs a certificate. Development also serves the API docs.
       ASPNETCORE_ENVIRONMENT: Development
@@ -31,12 +31,12 @@ services:
       - bank_simulator
       - lgtm
 
-  # Grafana, Prometheus, Loki and Tempo in one container. For local use only.
+  # Grafana, Prometheus, Loki and Tempo in one container. It has no login, so only this machine can reach it.
   lgtm:
     image: grafana/otel-lgtm:0.44.0@sha256:9fe7517699e00adb1573b52f5c6217813b1360090629e1f115e2d9f5721a53a2
     profiles: [observability]
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     volumes:
       - ./observability/grafana/dashboards:/otel-lgtm/payment-gateway:ro
       - ./observability/grafana/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/payment-gateway.yaml:ro

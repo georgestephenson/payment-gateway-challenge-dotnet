@@ -9,10 +9,11 @@ Payments are slow. Most of the time is spent waiting for the bank, so it is usua
 Checkouts are slow. If the bank takes longer than 5 seconds we give up, and the merchant gets a 504 because the card may have been charged.
 
 ## First checks
-1. [Dashboard](http://localhost:3000/d/payment-gateway), compare "Payment latency" with "Bank latency". If they rise together, it is the bank. If only ours rises, it is the gateway.
-2. Click a dot high up on "Payment latency" to open that trace, and see which step took the time.
-3. If it is the gateway, check CPU, garbage collection and thread pool queue. In Explore, Prometheus, they start with `dotnet_`.
-4. Did traffic go up, or did we deploy?
+1. [Dashboard](http://localhost:3000/d/payment-gateway), "Bank calls by outcome": are there any `unknown` or `unavailable` calls? If so, it is probably the bank timing out. If 1 call in 100 times out, that is enough to fire this alert.
+2. Compare "Payment latency" with "Bank latency". If they rise together, it is the bank. If only ours rises and step 1 found nothing, it is the gateway. "Bank latency" leaves out failed calls, so it can't show timeouts.
+3. Click a dot high up on "Payment latency" to open that trace, and see which step took the time.
+4. If it is the gateway, check CPU, garbage collection and thread pool queue. In Explore, Prometheus, they start with `dotnet_`.
+5. Did traffic go up, or did we deploy?
 
 ## What to do
 - **The bank is slow:** contact the bank, and be ready for AcquiringBankUnavailable.
