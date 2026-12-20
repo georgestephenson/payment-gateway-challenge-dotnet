@@ -36,10 +36,15 @@ builder.Services.AddPayments();
 
 var app = builder.Build();
 
-// Stops a browser from treating a response as anything other than its declared type.
+// Stops a browser from treating a response as anything other than its declared type. Added as the response starts,
+// because the exception handler clears headers that were set earlier.
 app.Use((context, next) =>
 {
-    context.Response.Headers.XContentTypeOptions = "nosniff";
+    context.Response.OnStarting(() =>
+    {
+        context.Response.Headers.XContentTypeOptions = "nosniff";
+        return Task.CompletedTask;
+    });
     return next(context);
 });
 

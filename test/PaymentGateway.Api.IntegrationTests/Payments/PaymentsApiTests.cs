@@ -206,7 +206,7 @@ public sealed class PaymentsApiTests : IDisposable
     [InlineData("{", HttpStatusCode.BadRequest)]
     [InlineData("{}", HttpStatusCode.UnprocessableEntity)]
     [InlineData("""{"amount":"1"}""", HttpStatusCode.UnprocessableEntity)]
-    public async Task HstsIsSentWithErrors(string body, HttpStatusCode expected)
+    public async Task SecurityHeadersAreSentWithErrors(string body, HttpStatusCode expected)
     {
         using var client = _factory.CreateClient();
 
@@ -214,6 +214,7 @@ public sealed class PaymentsApiTests : IDisposable
 
         Assert.Equal(expected, response.StatusCode);
         Assert.Single(response.Headers.GetValues("Strict-Transport-Security"));
+        Assert.True(response.Headers.Contains("X-Content-Type-Options"));
     }
 
     [Theory]
