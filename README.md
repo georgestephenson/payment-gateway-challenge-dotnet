@@ -132,7 +132,7 @@ Full coverage shows that every branch ran, not that every result was checked. So
 |---|---|
 | Payments and idempotency keys are lost on restart | The brief allows in-memory storage, and a database would add setup for you |
 | No merchant authentication | It isn't in the brief, and it would change the API you're testing against |
-| An unknown outcome (504) can't be resolved, and a retry could charge twice | The simulator has no way to ask what happened to a payment |
+| An unknown outcome (504), or an unexpected error after the bank call (500), can't be resolved, and a retry could charge twice | The simulator has no way to ask what happened to a payment |
 | CI checks aren't enforced on `main` | GitHub doesn't enforce them for private repositories on the free plan |
 
 The complete list, with what production would do instead, is in [design §13](docs/design.md#13-known-limitations-and-why).
