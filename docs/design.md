@@ -129,7 +129,7 @@ Rejected example:
   "payment_status": "Rejected"
 }
 ```
-The body is RFC 9457 ProblemDetails with Checkout's `request_id`, `error_type` and `error_codes` fields ([Checkout API docs](https://checkoutdocs.readme.io/docs/api-usage)). Each error code names its field, so no separate per-field map is needed. `request_id` is the W3C trace id, so a support ticket leads straight to the trace.
+The body is RFC 9457 ProblemDetails with Checkout's `request_id`, `error_type` and `error_codes` fields ([Checkout API docs](https://www.checkout.com/docs/developer-resources/codes/error-codes)). Each error code names its field, so no separate per-field map is needed. `request_id` is the W3C trace id, so a support ticket leads straight to the trace.
 
 > **Decision (confirmed): 422 for Rejected.** The brief doesn't specify a status code, so we follow Checkout's style. 422 matches Checkout's `request_invalid` behaviour and separates "your JSON is broken" (400) from "your payment details are invalid" (422).
 
@@ -488,11 +488,10 @@ flowchart LR
 
 ## 11. AI signals
 
-Checkout says *"an AI-first mindset ... [is] now fundamental to how we hire and assess top talent"*. Its engineers use an in-house agent with **custom skills to define, create and review work**, and they measure AI's impact ([Checkout blog, July 2026](https://www.checkout.com/blog/operationalizing-ai-in-engineering-and-beyond)). We mirror that, at the scale of a take-home:
+Checkout says *"an AI-first mindset ... [is] now fundamental to how we hire and assess top talent"*. Its engineers use an in-house AI agent and measure its impact ([Checkout blog, July 2026](https://www.checkout.com/blog/operationalizing-ai-in-engineering-and-beyond)). We mirror that, at the scale of a take-home:
 
 1. **AI-assisted engineering, disciplined and measured** (implemented)
    - `AGENTS.md` (read by Claude Code, Copilot, Cursor and others) encodes the build/test commands, conventions and **hard rules** ("never log PAN/CVV", "no retries on bank POST", "expected failures are values, not exceptions"). `CLAUDE.md` imports it.
-   - **Repo-level custom skills** in `.claude/skills/`, mirroring the define → create → review loop: e.g. `pci-review` (checks a diff against the card-data rules) and `add-validation-rule` (adds a rule with its tests and error code).
    - `docs/ai-usage.md` records what AI was used for, what was human-designed or reviewed, how outputs were verified, and **simple measurements**: AI involvement per PR, and issues caught by gates or review.
    - Guardrails are **machine-checked**, not trusted: the PAN-in-logs test, analyzers with warnings as errors, format checks and CI gates apply to AI-written code like any other.
    - **Explainability:** AI-written code is only merged once we can explain it. We're accountable for every line, whoever typed it.
