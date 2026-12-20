@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 using PaymentGateway.Api.AcquiringBank;
 using PaymentGateway.Api.Payments.Domain;
@@ -114,12 +115,17 @@ public class BankConnectionTests
     [InlineData("not-a-url", "00:00:05", "BaseUrl")]
     [InlineData("http://localhost:8080", "00:00:00", "Timeout")]
     [InlineData("http://localhost:8080", "00:10:00", "Timeout")]
-    public void InvalidSettingsStopTheAppFromStarting(string baseUrl, string timeout, string setting)
+    public async Task InvalidSettingsStopTheAppFromStarting(string baseUrl, string timeout, string setting)
     {
-        using var factory = CreateFactory(baseUrl, timeout);
+        // WebApplicationFactory starts the app on another thread, so it can report a disposed host instead of this error.
+        var builder = Host.CreateApplicationBuilder(
+            [$"--BankSimulator:BaseUrl={baseUrl}", $"--BankSimulator:Timeout={timeout}"]);
+        builder.Services.AddAcquiringBank();
+        using var host = builder.Build();
 
-        var exception = Assert.ThrowsAny<Exception>(() => factory.Services);
-        Assert.Contains($"'BankSimulatorOptions' members: '{setting}'", exception.ToString());
+        var exception = await Assert.ThrowsAnyAsync<Exception>(
+            () => host.StartAsync(TestContext.Current.CancellationToken));
+        Assert.Contains($"'BankSimulatorOptions' members: '{setting}'", exception.Message);
     }
 
     private static Task RespondUnavailable(HttpContext context)
