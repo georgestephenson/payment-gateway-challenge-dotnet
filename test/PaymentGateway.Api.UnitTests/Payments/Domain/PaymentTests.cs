@@ -56,7 +56,6 @@ public class PaymentTests
     [Theory]
     [InlineData(PaymentStatus.Authorized, "\"Authorized\"")]
     [InlineData(PaymentStatus.Declined, "\"Declined\"")]
-    [InlineData(PaymentStatus.Rejected, "\"Rejected\"")]
     public void StatusIsSerialisedAsText(PaymentStatus status, string expected) =>
         Assert.Equal(expected, JsonSerializer.Serialize(status));
 }

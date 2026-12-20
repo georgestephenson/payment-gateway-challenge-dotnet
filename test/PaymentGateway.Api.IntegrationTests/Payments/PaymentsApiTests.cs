@@ -333,6 +333,40 @@ public sealed class PaymentsApiTests : IDisposable
             paths["/api/payments/{id}"]!["get"]!["responses"]!.AsObject().Select(entry => entry.Key).Order());
     }
 
+    [Fact]
+    public async Task OpenApiDocumentDescribesTheRulesAndErrors()
+    {
+        using var factory = _factory.WithWebHostBuilder(builder => builder.UseSetting("environment", "Development"));
+        using var client = factory.CreateClient();
+
+        using var response = await GetAsync(client, "/openapi/v1.json");
+
+        var schemas = (await response.ReadJsonAsync())["components"]!["schemas"]!;
+        var request = schemas["ProcessPaymentRequest"]!;
+        AssertJson(
+            """["card_number","expiry_month","expiry_year","currency","amount","cvv"]""", request["required"]);
+
+        var fields = request["properties"]!.AsObject();
+        Assert.All(fields, field => Assert.Null(field.Value!["nullable"]));
+        AssertLimits(fields["card_number"], "minLength", 14, "maxLength", 19);
+        AssertLimits(fields["expiry_month"], "minimum", 1, "maximum", 12);
+        AssertLimits(fields["expiry_year"], "minimum", 1000, "maximum", 9999);
+        AssertLimits(fields["amount"], "minimum", 1, "maximum", int.MaxValue);
+        AssertLimits(fields["cvv"], "minLength", 3, "maxLength", 4);
+        Assert.Equal("^(GBP|USD|EUR)$", fields["currency"]!["pattern"]!.GetValue<string>());
+
+        AssertJson("""["Authorized","Declined"]""", schemas["PaymentStatus"]!["enum"]);
+        Assert.Superset(
+            new HashSet<string> { "request_id", "error_type", "error_codes", "payment_status" },
+            schemas["ProblemDetails"]!["properties"]!.AsObject().Select(field => field.Key).ToHashSet());
+    }
+
+    private static void AssertLimits(JsonNode? field, string minName, int min, string maxName, int max)
+    {
+        Assert.Equal(min, field![minName]!.GetValue<int>());
+        Assert.Equal(max, field[maxName]!.GetValue<int>());
+    }
+
     private static Task<HttpResponseMessage> GetAsync(HttpClient client, string path) =>
         client.GetAsync(path, TestContext.Current.CancellationToken);
 
