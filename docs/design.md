@@ -57,7 +57,7 @@ The API follows **Checkout.com's public API conventions** where they don't confl
 **Headers**
 | Header | Required | Notes |
 |---|---|---|
-| `Idempotency-Key` | Optional | 1-255 printable ASCII characters. The IETF draft name; Checkout's equivalent is `Cko-Idempotency-Key`. See §6. |
+| `Idempotency-Key` | Optional | 1-255 printable ASCII characters, without commas. The IETF draft name; Checkout's equivalent is `Cko-Idempotency-Key`. See §6. |
 
 **Request**
 ```json
