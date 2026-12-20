@@ -20,7 +20,7 @@ How AI was used to build this project, and how its output was checked. Updated a
 As of phase 8:
 
 - **AI involvement:** every pull request. Claude Code wrote the code, tests and documentation.
-- **Tests:** 264 unit and integration tests and 3 end-to-end tests, with 100% line and branch coverage.
+- **Tests:** 297 unit and integration tests and 3 end-to-end tests, with 100% line and branch coverage.
 - **How the problems above were found:**
 
 | Found by | Problems |
@@ -28,6 +28,6 @@ As of phase 8:
 | Prototyping a framework feature before relying on it | 4 |
 | Breaking something on purpose to see if a check fails | 3 |
 | Writing the tests or mapping out the failures first | 2 |
-| Code review of the pull request | 2 |
+| Code review of the pull request | 18 |
 
-Most were found by checking an assumption, not by the tests passing.
+Most were found by reviewing the pull requests or checking an assumption, not by the tests passing.
