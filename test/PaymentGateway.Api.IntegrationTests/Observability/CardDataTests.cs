@@ -90,8 +90,9 @@ public partial class CardDataTests
         {
             AssertNoCardData(item.Body);
 
-            // The export format is binary and puts a text's length in front of it.
-            Assert.DoesNotContain($"{(char)Cvv.Length}{Cvv}", item.Body);
+            // The export format is binary and puts a text's length in front of it. Ordinal, because the default
+            // comparison ignores that control character and would match the same digits inside a longer number.
+            Assert.DoesNotContain($"{(char)Cvv.Length}{Cvv}", item.Body, StringComparison.Ordinal);
         });
     }
 
